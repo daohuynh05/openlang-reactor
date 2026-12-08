@@ -74,6 +74,7 @@ const IRREGULAR_EN: Record<string, string> = {
 };
 
 const DOUBLE_CONSONANT_SUFFIX = /([bcdfghjklmnpqrstvwxyz])\1$/;
+const KEEP_DOUBLE_END = /(?:ll|ss|ff|zz)$/;
 
 export function lemmatizeWord(raw: string, lang: LanguageCode): string {
   const cleaned = raw.trim();
@@ -111,7 +112,7 @@ export function lemmatizeWord(raw: string, lang: LanguageCode): string {
   // -ing forms
   if (lower.endsWith('ing') && lower.length > 5) {
     const stem = lower.slice(0, -3);
-    if (DOUBLE_CONSONANT_SUFFIX.test(stem)) {
+    if (DOUBLE_CONSONANT_SUFFIX.test(stem) && !KEEP_DOUBLE_END.test(stem)) {
       return stem.slice(0, -1);
     }
     if (stem.endsWith('at') || stem.endsWith('iz') || stem.endsWith('ak') || stem.endsWith('iv') || stem.endsWith('ov') || stem.endsWith('us') || stem.endsWith('ic')) {
@@ -126,7 +127,7 @@ export function lemmatizeWord(raw: string, lang: LanguageCode): string {
   }
   if (lower.endsWith('ed') && lower.length > 4) {
     const stem = lower.slice(0, -2);
-    if (DOUBLE_CONSONANT_SUFFIX.test(stem)) {
+    if (DOUBLE_CONSONANT_SUFFIX.test(stem) && !KEEP_DOUBLE_END.test(stem)) {
       return stem.slice(0, -1);
     }
     if (stem.endsWith('at') || stem.endsWith('iz') || stem.endsWith('iv') || stem.endsWith('ov') || stem.endsWith('us') || stem.endsWith('ic')) {

@@ -287,6 +287,10 @@ export const SHADOW_STYLES = `
   gap: 11px;
 }
 
+.olr-dict-popup-body > * {
+  flex-shrink: 0;
+}
+
 /* Floating launcher pill on right edge when sidebar is closed */
 .olr-fab {
   position: fixed;
@@ -468,8 +472,9 @@ export const SHADOW_STYLES = `
 
 /* 3 AI Study Tabs: Giải thích | Ví dụ | Ngữ pháp */
 .olr-study-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(167, 139, 250, 0.25);
   border-radius: 10px;
   overflow: hidden;
 }

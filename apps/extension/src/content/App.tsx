@@ -331,6 +331,53 @@ export const YouTubeReactorApp: React.FC = () => {
     setTimeout(() => setToast(''), 2200);
   }, []);
 
+  // Inject native-style ON/OFF toggle button directly into YouTube's player control bar (.ytp-right-controls)
+  useEffect(() => {
+    const BTN_ID = 'openlang-yt-bar-toggle';
+    if (!isWatchPage) {
+      document.getElementById(BTN_ID)?.remove();
+      return;
+    }
+
+    const syncButton = () => {
+      const rightControls = document.querySelector<HTMLElement>('.ytp-right-controls');
+      if (!rightControls) return;
+
+      let btn = document.getElementById(BTN_ID) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = BTN_ID;
+        btn.className = 'ytp-button';
+        btn.style.cssText =
+          'display:inline-flex;align-items:center;justify-content:center;width:auto;padding:0 8px;vertical-align:top;cursor:pointer;';
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          setEnabled((prev) => {
+            const next = !prev;
+            sendRuntimeMessage({ type: 'SET_ENABLED', enabled: next }).catch(() => {});
+            showToast(next ? 'OpenLang Reactor: ĐÃ BẬT' : 'OpenLang Reactor: ĐÃ TẮT');
+            return next;
+          });
+        });
+        rightControls.prepend(btn);
+      }
+
+      btn.title = enabled ? 'Tắt OpenLang Reactor' : 'Bật OpenLang Reactor';
+      btn.setAttribute('aria-pressed', String(enabled));
+      btn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:1;letter-spacing:0.02em;border:1px solid ${
+        enabled ? 'rgba(167,139,250,0.85)' : 'rgba(255,255,255,0.28)'
+      };background:${enabled ? 'rgba(124,58,237,0.88)' : 'rgba(30,41,59,0.72)'};color:${
+        enabled ? '#ffffff' : '#94a3b8'
+      };transition:all 0.15s ease;">OL ${enabled ? 'ON' : 'OFF'}</span>`;
+    };
+
+    syncButton();
+    const timer = window.setInterval(syncButton, 1200);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isWatchPage, enabled, showToast]);
+
   // Inject Shadow DOM subtitle container directly inside YouTube's #movie_player
   useEffect(() => {
     if (!enabled || !isWatchPage) {
