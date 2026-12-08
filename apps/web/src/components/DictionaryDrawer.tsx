@@ -522,11 +522,11 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                 <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm leading-relaxed text-slate-200">
                   {aiText}
                 </div>
-              ) : (
+              ) : !geminiApiKey.trim() && !accessToken?.trim() ? (
                 <p className="text-xs text-slate-500">
-                  Nhập Gemini API Key (miễn phí tại Google AI Studio) trong mục Cài đặt để AI phân tích sắc thái từ theo đúng câu thoại phim.
+                  Đăng nhập tài khoản (hoặc nhập API Key trong Cài đặt) để AI phân tích sắc thái từ theo đúng ngữ cảnh.
                 </p>
-              )}
+              ) : null}
             </div>
           )}
         </div>

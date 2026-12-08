@@ -116,28 +116,39 @@ export async function callGeminiPrompt(
       return data.choices?.[0]?.message?.content?.trim() || '';
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: opts.jsonMode ? 0.2 : 0.4,
-          maxOutputTokens: 1024,
-          thinkingConfig: { thinkingBudget: 0 },
-          ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
-        },
-      }),
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini API lỗi (${res.status}): ${errText.slice(0, 160)}`);
-    }
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    const callGeminiModel = async (model: string) => {
+      const isGemini3 = model.startsWith('gemini-3');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      const generationConfig: Record<string, unknown> = {
+        maxOutputTokens: 1024,
+        ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
+        ...(isGemini3
+          ? { thinkingConfig: { thinkingLevel: 'minimal' } }
+          : { temperature: opts.jsonMode ? 0.2 : 0.4, thinkingConfig: { thinkingBudget: 0 } }),
+      };
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig,
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini ${model} lỗi (${res.status}): ${errText.slice(0, 160)}`);
+      }
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
     };
-    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+
+    try {
+      return await callGeminiModel('gemini-3.5-flash-lite');
+    } catch {
+      return await callGeminiModel('gemini-2.5-flash-lite');
+    }
   }
 
   if (opts.accessToken?.trim()) {

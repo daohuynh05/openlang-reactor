@@ -80,17 +80,21 @@ async function callGeminiFast(
   jsonMode: boolean
 ): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const isGemini3 = model.startsWith('gemini-3');
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: 1024,
+    ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+    ...(isGemini3
+      ? { thinkingConfig: { thinkingLevel: 'minimal' } }
+      : { temperature: jsonMode ? 0.2 : 0.4, thinkingConfig: { thinkingBudget: 0 } }),
+  };
+
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: jsonMode ? 0.2 : 0.4,
-        maxOutputTokens: 1024,
-        thinkingConfig: { thinkingBudget: 0 },
-        ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-      },
+      generationConfig,
     }),
   });
   if (!res.ok) {
@@ -206,17 +210,16 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
     }
   }
 
-  // 3. Gemini 2.5 Flash-Lite with thinkingBudget: 0 (~0.7-1.1s, top Vietnamese quality)
+  // 3. Gemini 3.5 Flash-Lite (minimal thinking, ultra-fast, top Vietnamese quality) -> fallback 2.5 Flash-Lite
   if (geminiKey) {
     try {
-      const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash-lite', prompt, jsonMode);
-      if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash-lite', remaining: rl.remaining });
+      const text = await callGeminiFast(geminiKey, 'gemini-3.5-flash-lite', prompt, jsonMode);
+      if (text) return res.status(200).json({ text, provider: 'gemini-3.5-flash-lite', remaining: rl.remaining });
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e));
-      // Fallback to gemini-2.5-flash with thinkingBudget: 0
       try {
-        const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash', prompt, jsonMode);
-        if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash', remaining: rl.remaining });
+        const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash-lite', prompt, jsonMode);
+        if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash-lite', remaining: rl.remaining });
       } catch (e2) {
         errors.push(e2 instanceof Error ? e2.message : String(e2));
       }

@@ -245,21 +245,23 @@ function buildOfflineStudyFallback(
   word: string,
   lemma: string,
   lookup: DictLookupResult | null,
-  cue: SubtitleCue
+  cue: SubtitleCue,
+  hasAiAccess: boolean
 ): string {
   const meaning = lookup?.translation || word;
   const defs = lookup?.definitions ?? [];
+  const loginHint = hasAiAccess ? '' : '\n\nĐăng nhập trong Popup để AI phân tích chi tiết.';
   if (mode === 'explain') {
     const pos = defs[0]?.partOfSpeech ? `(${defs[0].partOfSpeech}) ` : '';
     const extra = defs[0]?.definition ? `\nĐịnh nghĩa gốc: ${defs[0].definition}` : '';
-    return `▸ ${word} (${meaning}) ${pos}trong câu: "${cue.text}".${extra}\n\n💡 Nhập Gemini API Key miễn phí trong Popup để xem giải thích ngữ cảnh chi tiết bằng AI.`;
+    return `▸ ${word} (${meaning}) ${pos}trong câu: "${cue.text}".${extra}${loginHint}`;
   }
   if (mode === 'examples') {
     const exList = defs.map((d) => d.example).filter(Boolean) as string[];
     if (exList.length > 0) {
       return exList.map((e, i) => `${i + 1}. ${e}`).join('\n\n');
     }
-    return `• Trong video này: "${cue.text}"\n${cue.translation ? `→ ${cue.translation}` : ''}\n\n💡 Nhập Gemini API Key miễn phí trong Popup để AI sinh thêm 3 ví dụ song ngữ.`;
+    return `• Trong video này: "${cue.text}"\n${cue.translation ? `→ ${cue.translation}` : ''}${loginHint}`;
   }
   // grammar
   const posList = Array.from(new Set(defs.map((d) => d.partOfSpeech).filter(Boolean)));
@@ -267,7 +269,7 @@ function buildOfflineStudyFallback(
     lemma && lemma !== word.toLowerCase()
       ? `• Dạng biến thể của từ gốc "${lemma}" (số nhiều / chia thì / dạng -ing/-ed).`
       : `• Từ đang ở dạng nguyên mẫu ("${word}").`;
-  return `${formNote}\n• Từ loại phổ biến: ${posList.length > 0 ? posList.join(', ') : 'đang cập nhật'}.\n\n💡 Nhập Gemini API Key miễn phí trong Popup để AI phân tích ngữ pháp chi tiết của câu này.`;
+  return `${formNote}\n• Từ loại phổ biến: ${posList.length > 0 ? posList.join(', ') : 'đang cập nhật'}.${loginHint}`;
 }
 
 const COLOR_OPTIONS: Array<{ key: ColorTag; hex: string; label: string }> = [
@@ -312,6 +314,7 @@ export const YouTubeReactorApp: React.FC = () => {
   const [activePromptIdx, setActivePromptIdx] = useState<number>(0);
   const [aiCache, setAiCache] = useState<Record<string, string>>({});
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string>('');
 
   // Hydrate persistent 0ms AI cache from chrome.storage.local on mount
   useEffect(() => {
@@ -878,8 +881,13 @@ export const YouTubeReactorApp: React.FC = () => {
       if (allCached) return;
 
       setAiLoading(true);
+      setAiError('');
       try {
-        const res = await sendRuntimeMessage<{ ok: boolean; explanations?: Record<string, string> }>({
+        const res = await sendRuntimeMessage<{
+          ok: boolean;
+          explanations?: Record<string, string>;
+          error?: string;
+        }>({
           type: 'EXPLAIN_AI_ALL',
           payload: {
             word,
@@ -888,7 +896,7 @@ export const YouTubeReactorApp: React.FC = () => {
             prompts: customPrompts,
           },
         });
-        if (res.ok && res.explanations) {
+        if (res.ok && res.explanations && Object.keys(res.explanations).length > 0) {
           setAiCache((prev) => {
             const next = { ...prev };
             for (const [pid, text] of Object.entries(res.explanations!)) {
@@ -901,7 +909,11 @@ export const YouTubeReactorApp: React.FC = () => {
             chrome.storage.local.set({ olr_ai_cache_v2: trimmed });
             return trimmed;
           });
+        } else if (!res.ok) {
+          setAiError(res.error || 'Lỗi gọi AI. Hãy kiểm tra API Key hoặc đăng nhập lại.');
         }
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : 'Không thể kết nối AI.');
       } finally {
         setAiLoading(false);
       }
@@ -1040,17 +1052,21 @@ export const YouTubeReactorApp: React.FC = () => {
     selectedWord && activePrompt
       ? `${selectedWord.word.toLowerCase()}::${selectedWord.cue.id}::${activePrompt.id}`
       : '';
+  const hasAiAccess = Boolean(settings.geminiApiKey?.trim() || userEmail);
   const studyContent = selectedWord
     ? aiCache[currentAiKey] ||
       (aiLoading
-        ? '✨ Gemini đang phân tích...'
-        : buildOfflineStudyFallback(
-            fallbackMode,
-            selectedWord.word,
-            selectedWord.lemma,
-            lookupResult,
-            selectedWord.cue
-          ))
+        ? '✨ AI đang phân tích...'
+        : aiError
+          ? `⚠️ ${aiError}`
+          : buildOfflineStudyFallback(
+              fallbackMode,
+              selectedWord.word,
+              selectedWord.lemma,
+              lookupResult,
+              selectedWord.cue,
+              hasAiAccess
+            ))
     : '';
 
   // Compute live CSS variables from user's chosen theme, font size, colors & opacity
