@@ -88,13 +88,22 @@ async function setLocalItems(items: SavedItem[]): Promise<void> {
   await chrome.storage.local.set({ [STORAGE_KEYS.ITEMS]: items });
 }
 
-async function getCloudSync(): Promise<SupabaseCloudSync | null> {
-  const settings = await getSettings();
+let cachedCloudKey = '';
+let cachedCloudInstance: SupabaseCloudSync | null = null;
+
+async function getCloudSync(existingSettings?: UserSettings): Promise<SupabaseCloudSync | null> {
+  const settings = existingSettings ?? (await getSettings());
   if (!settings.supabaseUrl || !settings.supabaseAnonKey) return null;
-  return new SupabaseCloudSync(
+  const key = `${settings.supabaseUrl}::${settings.supabaseAnonKey}`;
+  if (cachedCloudInstance && cachedCloudKey === key) {
+    return cachedCloudInstance;
+  }
+  cachedCloudKey = key;
+  cachedCloudInstance = new SupabaseCloudSync(
     { url: settings.supabaseUrl, anonKey: settings.supabaseAnonKey },
     chromeStorageAdapter
   );
+  return cachedCloudInstance;
 }
 
 async function syncWithCloud(): Promise<{ items: SavedItem[]; synced: boolean; email?: string }> {
@@ -220,7 +229,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         case 'BATCH_TRANSLATE': {
           const settings = await getSettings();
-          const cloud = await getCloudSync();
+          const hasByok = Boolean(settings.geminiApiKey?.trim());
+          const cloud = hasByok ? null : await getCloudSync(settings);
           const accessToken = cloud ? await cloud.getAccessToken() : '';
           const { items: batchItems, sourceLang, targetLang, videoTitle } = message.payload as {
             items: Array<{ id: number; text: string }>;
@@ -272,14 +282,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         case 'EXPLAIN_AI_ALL': {
           const settings = await getSettings();
-          const cloud = await getCloudSync();
-          const accessToken = cloud ? await cloud.getAccessToken() : '';
+          // Skip Supabase session lookup completely when user has a BYOK key (saves extra storage/auth lock)
+          const hasByok = Boolean(settings.geminiApiKey?.trim());
+          const accessToken = hasByok
+            ? ''
+            : ((await getCloudSync(settings)) ? await (await getCloudSync(settings))!.getAccessToken() : '');
           const { word, sentence, lang, prompts } = message.payload as {
             word: string;
             sentence: string;
             lang: LanguageCode;
             prompts: CustomAiPrompt[];
           };
+          const startedAt = Date.now();
           const explanations = await explainAllTabsWithGemini(
             word,
             sentence,
@@ -288,7 +302,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             settings.geminiApiKey,
             accessToken
           );
-          sendResponse({ ok: true, explanations });
+          const elapsedMs = Date.now() - startedAt;
+          console.info(`[OpenLang][AI] EXPLAIN_AI_ALL("${word}") completed in ${elapsedMs}ms`);
+          sendResponse({ ok: true, explanations, elapsedMs });
           return;
         }
 

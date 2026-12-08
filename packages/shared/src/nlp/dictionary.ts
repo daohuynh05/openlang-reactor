@@ -76,11 +76,22 @@ export async function translateBatch(
 
 export const DEFAULT_AI_PROXY_URL = 'https://openlang-reactor.vercel.app/api/ai-proxy';
 
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function callGeminiPrompt(
   prompt: string,
-  opts: { apiKey?: string; accessToken?: string; jsonMode?: boolean; proxyUrl?: string }
+  opts: { apiKey?: string; accessToken?: string; jsonMode?: boolean; maxTokens?: number; proxyUrl?: string }
 ): Promise<string> {
   const key = opts.apiKey?.trim();
+  const maxTokens = opts.maxTokens ?? 640;
   if (key) {
     // Auto-detect BYOK provider by key prefix (Cerebras / Groq / DeepSeek / Gemini)
     if (key.startsWith('csk-') || key.startsWith('gsk_') || key.startsWith('sk-')) {
@@ -100,31 +111,41 @@ export async function callGeminiPrompt(
             ]
           : [{ model: 'deepseek-chat' }];
 
+      const timeoutMs = maxTokens > 1024 ? 5000 : 2500;
       let lastErr: Error | null = null;
       for (const c of candidates) {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${key}`,
-          },
-          body: JSON.stringify({
-            model: c.model,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: opts.jsonMode ? 0.2 : 0.4,
-            max_tokens: 2048,
-            ...(opts.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-            ...(c.extra || {}),
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-          const text = data.choices?.[0]?.message?.content?.trim() || '';
-          if (text) return text;
-        } else {
-          const errText = await res.text();
-          lastErr = new Error(`AI API lỗi (${res.status}): ${errText.slice(0, 160)}`);
-          console.warn(`[OpenLang][AI] ${c.model} failed:`, lastErr.message);
+        try {
+          const res = await fetchWithTimeout(
+            endpoint,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${key}`,
+              },
+              body: JSON.stringify({
+                model: c.model,
+                messages: [{ role: 'user', content: prompt }],
+                temperature: opts.jsonMode ? 0.2 : 0.4,
+                max_tokens: maxTokens,
+                ...(opts.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+                ...(c.extra || {}),
+              }),
+            },
+            timeoutMs
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+            const text = data.choices?.[0]?.message?.content?.trim() || '';
+            if (text) return text;
+          } else {
+            const errText = await res.text();
+            lastErr = new Error(`AI API lỗi (${res.status}): ${errText.slice(0, 160)}`);
+            console.warn(`[OpenLang][AI] ${c.model} failed:`, lastErr.message);
+          }
+        } catch (err) {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+          console.warn(`[OpenLang][AI] ${c.model} timeout/error:`, lastErr.message);
         }
       }
       throw lastErr || new Error('Không nhận được phản hồi từ AI API.');
@@ -133,17 +154,21 @@ export async function callGeminiPrompt(
     const callGeminiModel = async (model: string) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
       const generationConfig: Record<string, unknown> = {
-        maxOutputTokens: 640,
+        maxOutputTokens: maxTokens,
         ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
       };
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig,
+          }),
+        },
+        3500
+      );
       if (!res.ok) {
         const errText = await res.text();
         throw new Error(`Gemini ${model} lỗi (${res.status}): ${errText.slice(0, 160)}`);
@@ -163,14 +188,18 @@ export async function callGeminiPrompt(
   }
 
   if (opts.accessToken?.trim()) {
-    const proxyRes = await fetch(opts.proxyUrl || DEFAULT_AI_PROXY_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${opts.accessToken.trim()}`,
+    const proxyRes = await fetchWithTimeout(
+      opts.proxyUrl || DEFAULT_AI_PROXY_URL,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${opts.accessToken.trim()}`,
+        },
+        body: JSON.stringify({ prompt, jsonMode: Boolean(opts.jsonMode), maxTokens }),
       },
-      body: JSON.stringify({ prompt, jsonMode: Boolean(opts.jsonMode) }),
-    });
+      maxTokens > 1024 ? 8000 : 4500
+    );
     const data = (await proxyRes.json()) as { text?: string; error?: string };
     if (!proxyRes.ok) {
       throw new Error(data.error || `AI Proxy lỗi (${proxyRes.status})`);
@@ -211,7 +240,7 @@ export async function translateBatchWithGemini(
     .join('\n');
 
   try {
-    const rawText = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true });
+    const rawText = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true, maxTokens: 2048 });
     if (!rawText) return null;
 
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -382,22 +411,12 @@ export async function explainAllTabsWithGemini(
   });
 
   const prompt = [
-    `Bạn là gia sư dạy ${langName} cho người Việt. Hãy trả lời TẤT CẢ các mục dưới đây trong CÙNG MỘT lần gọi.`,
-    `- Từ/cụm từ: "${word}"`,
-    contextSentence ? `- Câu ngữ cảnh: "${contextSentence}"` : '',
-    '',
-    'Các mục cần trả lời:',
+    `Gia sư ${langName}-Việt. Trả lời SIÊU NGẮN GỌN, đi thẳng trọng tâm cho từ "${word}"${contextSentence ? ` trong câu "${contextSentence}"` : ''}:`,
     ...sections,
-    '',
-    'YÊU CẦU ĐỊNH DẠNG (TRẢ LỜI THẬT NGẮN GỌN, SÚC TÍCH ĐỂ TỐI ƯU TỐC ĐỘ):',
-    `- Chỉ trả về DUY NHẤT một JSON object hợp lệ với đúng các key: ${prompts.map((_, i) => `"${i}"`).join(', ')}.`,
-    '- Mỗi key tối đa 2-4 dòng tiếng Việt thật ngắn gọn, đi thẳng vào trọng tâm (dùng \\n để xuống dòng).',
-    '- Không thêm bất kỳ chữ hay markdown code fence nào bên ngoài JSON.',
-  ]
-    .filter((line) => line !== undefined)
-    .join('\n');
+    `CHỈ trả JSON object với đúng các key ${prompts.map((_, i) => `"${i}"`).join(', ')}. Mỗi key tối đa 2-3 câu/ví dụ ngắn bằng tiếng Việt (dùng \\n xuống dòng, không markdown).`,
+  ].join('\n');
 
-  const raw = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true });
+  const raw = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true, maxTokens: 520 });
   const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
 
   let parsed: Record<string, unknown> | null = null;

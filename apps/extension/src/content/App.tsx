@@ -892,12 +892,13 @@ export const YouTubeReactorApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled, isWatchPage, cues, activeCueIdx, seekToCue, toggleAutoPause, toggleLoopCue, toggleBlurTranslation]);
 
-  // Fetch ALL AI tabs (Giải thích | Ví dụ | Ngữ pháp) in ONE single Gemini prompt!
+  // Fetch ALL AI tabs (Giải thích | Ví dụ | Ngữ pháp) in ONE single ultra-fast prompt!
   const loadAllAiPrompts = useCallback(
     async (word: string, cue: SubtitleCue) => {
       if (!settings.geminiApiKey && !userEmail) return;
       if (!customPrompts.length) return;
-      const prefix = `${word.toLowerCase()}::${cue.id}::`;
+      const ctxKey = cue.text.slice(0, 48).toLowerCase();
+      const prefix = `${activeLang}::${word.toLowerCase()}::${ctxKey}::`;
       const allCached = customPrompts.every((p) => Boolean(aiCache[`${prefix}${p.id}`]));
       if (allCached) return;
 
@@ -907,6 +908,7 @@ export const YouTubeReactorApp: React.FC = () => {
         const res = await sendRuntimeMessage<{
           ok: boolean;
           explanations?: Record<string, string>;
+          elapsedMs?: number;
           error?: string;
         }>({
           type: 'EXPLAIN_AI_ALL',
@@ -931,9 +933,11 @@ export const YouTubeReactorApp: React.FC = () => {
             return trimmed;
           });
         } else if (!res.ok) {
+          console.error('[OpenLang][Content] EXPLAIN_AI_ALL failed:', res.error);
           setAiError(res.error || 'Lỗi gọi AI. Hãy kiểm tra API Key hoặc đăng nhập lại.');
         }
       } catch (err) {
+        console.error('[OpenLang][Content] EXPLAIN_AI_ALL exception:', err);
         setAiError(err instanceof Error ? err.message : 'Không thể kết nối AI.');
       } finally {
         setAiLoading(false);
@@ -1089,7 +1093,7 @@ export const YouTubeReactorApp: React.FC = () => {
     activePromptIdx === 1 ? 'examples' : activePromptIdx === 2 ? 'grammar' : 'explain';
   const currentAiKey =
     selectedWord && activePrompt
-      ? `${selectedWord.word.toLowerCase()}::${selectedWord.cue.id}::${activePrompt.id}`
+      ? `${activeLang}::${selectedWord.word.toLowerCase()}::${selectedWord.cue.text.slice(0, 48).toLowerCase()}::${activePrompt.id}`
       : '';
   const hasAiAccess = Boolean(settings.geminiApiKey?.trim() || userEmail);
   const studyContent = selectedWord
@@ -1200,7 +1204,19 @@ export const YouTubeReactorApp: React.FC = () => {
               </button>
             ))}
           </div>
-          <div className="olr-study-body">{studyContent}</div>
+          <div className="olr-study-body">
+            {studyContent}
+            {aiError && !aiLoading && selectedWord && (
+              <div style={{ marginTop: 8 }}>
+                <button
+                  className="olr-btn active"
+                  onClick={() => loadAllAiPrompts(selectedWord.word, selectedWord.cue)}
+                >
+                  ↻ Thử lại
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="olr-pos-section">
