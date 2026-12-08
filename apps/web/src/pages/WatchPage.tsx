@@ -25,6 +25,7 @@ interface WatchPageProps {
   studyLang: LanguageCode;
   ttsRate: number;
   geminiApiKey: string;
+  accessToken?: string;
   items: SavedItem[];
   onSelectWord: (item: SavedItem | null, query: string, contextCue?: { text: string; translation: string; videoId: string; videoTitle: string; startSec: number }) => void;
   onSavePhrase: (
@@ -121,6 +122,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   studyLang,
   ttsRate,
   geminiApiKey,
+  accessToken,
   items,
   onSelectWord,
   onSavePhrase,
@@ -260,8 +262,15 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     (async () => {
       const lines = batch.map((c) => c.text);
       let translated: string[] | null = null;
-      if (geminiApiKey.trim()) {
-        translated = await translateBatchWithGemini(lines, videoTitle, detectedLang, 'vi', geminiApiKey);
+      if (geminiApiKey.trim() || accessToken?.trim()) {
+        translated = await translateBatchWithGemini(
+          lines,
+          videoTitle,
+          detectedLang,
+          'vi',
+          geminiApiKey,
+          accessToken
+        );
       }
       if (!translated) {
         translated = await translateBatch(lines, detectedLang, 'vi');

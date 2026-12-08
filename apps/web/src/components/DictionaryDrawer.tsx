@@ -21,6 +21,7 @@ interface DictionaryDrawerProps {
   studyLang: LanguageCode;
   ttsRate: number;
   geminiApiKey: string;
+  accessToken?: string;
   aiPrompts?: string;
   selectedItem: SavedItem | null;
   initialQuery?: string;
@@ -46,6 +47,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   studyLang,
   ttsRate,
   geminiApiKey,
+  accessToken,
   aiPrompts,
   selectedItem,
   initialQuery = '',
@@ -152,7 +154,8 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
         activeLang,
         geminiApiKey,
         'explain',
-        chosen?.template
+        chosen?.template,
+        accessToken
       );
       setAiText(res);
     } catch (err) {

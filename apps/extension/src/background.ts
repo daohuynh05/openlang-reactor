@@ -215,13 +215,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         case 'BATCH_TRANSLATE': {
           const settings = await getSettings();
+          const cloud = await getCloudSync();
+          const accessToken = cloud ? await cloud.getAccessToken() : '';
           const { items: batchItems, sourceLang, targetLang, videoTitle } = message.payload as {
             items: Array<{ id: number; text: string }>;
             sourceLang: LanguageCode | 'auto';
             targetLang: NativeLanguageCode;
             videoTitle?: string;
           };
-          const useGemini = Boolean(settings.geminiApiKey?.trim());
+          const useGemini = Boolean(settings.geminiApiKey?.trim() || accessToken);
           const enginePrefix = useGemini ? 'gem' : 'gtx';
           const translations: Record<number, string> = {};
           const uncached: Array<{ id: number; text: string; key: string }> = [];
@@ -245,7 +247,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
                 videoTitle || '',
                 sourceLang,
                 targetLang,
-                settings.geminiApiKey
+                settings.geminiApiKey,
+                accessToken
               );
             }
             if (!results) {
@@ -264,6 +267,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         case 'EXPLAIN_AI': {
           const settings = await getSettings();
+          const cloud = await getCloudSync();
+          const accessToken = cloud ? await cloud.getAccessToken() : '';
           const { word, sentence, lang, mode, template } = message.payload as {
             word: string;
             sentence: string;
@@ -277,7 +282,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             lang,
             settings.geminiApiKey,
             mode ?? 'explain',
-            template
+            template,
+            accessToken
           );
           sendResponse({ ok: true, explanation });
           return;

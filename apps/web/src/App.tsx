@@ -239,6 +239,7 @@ export const App: React.FC = () => {
               studyLang={store.settings.studyLang}
               ttsRate={store.settings.ttsRate}
               geminiApiKey={store.settings.geminiApiKey}
+              accessToken={store.accessToken}
               items={store.items}
               onSelectWord={(item, query) => handleSelectItem(item, query)}
               onSavePhrase={store.upsertItem}
@@ -257,6 +258,7 @@ export const App: React.FC = () => {
               studyLang={store.settings.studyLang}
               ttsRate={store.settings.ttsRate}
               geminiApiKey={store.settings.geminiApiKey}
+              accessToken={store.accessToken}
               items={store.items}
               studyStats={store.studyStats}
               onRate={store.rateItemSrs}
@@ -284,6 +286,7 @@ export const App: React.FC = () => {
             studyLang={store.settings.studyLang}
             ttsRate={store.settings.ttsRate}
             geminiApiKey={store.settings.geminiApiKey}
+            accessToken={store.accessToken}
             aiPrompts={store.settings.aiPrompts}
             selectedItem={selectedItem}
             initialQuery={drawerQuery}

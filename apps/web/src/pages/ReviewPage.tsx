@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   buildYouTubeTimestampUrl,
   calculateNextReview,
+  callGeminiPrompt,
   isDueForReview,
   lemmatizeWord,
   speakText,
@@ -30,6 +31,7 @@ interface ReviewPageProps {
   studyLang: LanguageCode;
   ttsRate: number;
   geminiApiKey: string;
+  accessToken?: string;
   items: SavedItem[];
   studyStats: StudyStats;
   onRate: (item: SavedItem, rating: ReviewRating) => Promise<void>;
@@ -100,6 +102,7 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
   studyLang,
   ttsRate,
   geminiApiKey,
+  accessToken,
   items,
   studyStats,
   onRate,
@@ -227,12 +230,12 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
     setChatMessages(nextHistory);
     setChatInput('');
 
-    if (!geminiApiKey.trim()) {
+    if (!geminiApiKey.trim() && !accessToken?.trim()) {
       setChatMessages([
         ...nextHistory,
         {
           role: 'assistant',
-          text: 'Bạn chưa nhập Gemini API Key miễn phí trong mục Cài đặt. Nhập key để AI trò chuyện và sửa lỗi ngữ pháp cho bạn nhé!',
+          text: 'Hãy đăng nhập tài khoản để dùng AI miễn phí có sẵn (hoặc nhập Gemini API Key riêng trong Cài đặt)!',
         },
       ]);
       return;
@@ -253,18 +256,11 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
         .map((m) => `${m.role === 'user' ? 'Learner' : 'Tutor'}: ${m.text}`)
         .join('\n');
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemPrompt}\n\n${transcript}\nTutor:` }] }],
-        }),
-      });
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Không có phản hồi từ AI.';
+      const reply =
+        (await callGeminiPrompt(`${systemPrompt}\n\n${transcript}\nTutor:`, {
+          apiKey: geminiApiKey,
+          accessToken,
+        })) || 'Không có phản hồi từ AI.';
       setChatMessages([...nextHistory, { role: 'assistant', text: reply }]);
     } catch (err) {
       setChatMessages([

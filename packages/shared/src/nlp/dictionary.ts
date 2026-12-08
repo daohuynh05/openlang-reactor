@@ -74,6 +74,55 @@ export async function translateBatch(
   return Promise.all(sanitized.map((line) => translateText(line, sourceLang, targetLang)));
 }
 
+export const DEFAULT_AI_PROXY_URL = 'https://openlang-reactor.vercel.app/api/ai-proxy';
+
+export async function callGeminiPrompt(
+  prompt: string,
+  opts: { apiKey?: string; accessToken?: string; jsonMode?: boolean; proxyUrl?: string }
+): Promise<string> {
+  const key = opts.apiKey?.trim();
+  if (key) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: opts.jsonMode ? 0.2 : 0.4,
+          ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
+        },
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Gemini API lỗi (${res.status}): ${errText.slice(0, 160)}`);
+    }
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+  }
+
+  if (opts.accessToken?.trim()) {
+    const proxyRes = await fetch(opts.proxyUrl || DEFAULT_AI_PROXY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${opts.accessToken.trim()}`,
+      },
+      body: JSON.stringify({ prompt, jsonMode: Boolean(opts.jsonMode) }),
+    });
+    const data = (await proxyRes.json()) as { text?: string; error?: string };
+    if (!proxyRes.ok) {
+      throw new Error(data.error || `AI Proxy lỗi (${proxyRes.status})`);
+    }
+    return data.text?.trim() || '';
+  }
+
+  throw new Error('Hãy đăng nhập để dùng AI miễn phí có sẵn, hoặc nhập Gemini API Key riêng trong Cài đặt.');
+}
+
 /**
  * Context-aware batch subtitle translation using Gemini 2.5 Flash.
  * Translates consecutive lines together using video title so pronouns & domain terms stay natural and coherent.
@@ -83,9 +132,10 @@ export async function translateBatchWithGemini(
   videoTitle: string,
   sourceLang: LanguageCode | 'auto',
   targetLang: NativeLanguageCode,
-  apiKey: string
+  apiKey: string,
+  accessToken?: string
 ): Promise<string[] | null> {
-  if (!apiKey.trim() || texts.length === 0) return null;
+  if ((!apiKey.trim() && !accessToken?.trim()) || texts.length === 0) return null;
 
   const srcName = sourceLang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
   const tgtName = targetLang === 'vi' ? 'tiếng Việt' : 'tiếng Anh';
@@ -102,24 +152,7 @@ export async function translateBatchWithGemini(
     .join('\n');
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-        },
-      }),
-    });
-    if (!res.ok) return null;
-
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    const rawText = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true });
     if (!rawText) return null;
 
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -259,12 +292,9 @@ export async function explainWithGemini(
   lang: LanguageCode,
   apiKey: string,
   mode: ExplainMode = 'explain',
-  customTemplate?: string
+  customTemplate?: string,
+  accessToken?: string
 ): Promise<string> {
-  if (!apiKey.trim()) {
-    throw new Error('Chưa nhập Gemini API Key trong Cài đặt.');
-  }
-
   const langName = lang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
   let prompt: string;
   if (customTemplate && customTemplate.trim()) {
@@ -290,22 +320,6 @@ export async function explainWithGemini(
       .join('\n');
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 160)}`);
-  }
-
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Không có phản hồi từ AI.';
+  const text = await callGeminiPrompt(prompt, { apiKey, accessToken });
+  return text || 'Không có phản hồi từ AI.';
 }

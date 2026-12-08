@@ -282,6 +282,7 @@ export const YouTubeReactorApp: React.FC = () => {
   const [enabled, setEnabled] = useState(true);
   const [isWatchPage, setIsWatchPage] = useState(() => window.location.pathname.startsWith('/watch'));
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [userEmail, setUserEmail] = useState<string>('');
   const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
   const [videoInfo, setVideoInfo] = useState<VideoCaptionsPayload | null>(null);
   const [liveSubPayload, setLiveSubPayload] = useState<{
@@ -460,11 +461,13 @@ export const YouTubeReactorApp: React.FC = () => {
         settings: UserSettings;
         items: SavedItem[];
         enabled: boolean;
+        userEmail?: string;
       }>({ type: 'GET_STATE' });
       if (res?.ok) {
         setSettings(res.settings);
         setSavedItems(res.items);
         setEnabled(res.enabled);
+        setUserEmail(res.userEmail || '');
       }
     } catch (err) {
       console.warn('[OpenLang][Content] GET_STATE failed:', err);
@@ -799,10 +802,10 @@ export const YouTubeReactorApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled, isWatchPage, cues, activeCueIdx, seekToCue, toggleAutoPause, toggleLoopCue, toggleBlurTranslation]);
 
-  // Fetch AI explanation automatically for active prompt tab when Gemini key is set
+  // Fetch AI explanation automatically for active prompt tab when Gemini key OR signed-in proxy is available
   const loadAiForPrompt = useCallback(
     async (word: string, cue: SubtitleCue, promptObj: CustomAiPrompt) => {
-      if (!settings.geminiApiKey) return;
+      if (!settings.geminiApiKey && !userEmail) return;
       const cacheKey = `${word.toLowerCase()}::${cue.id}::${promptObj.id}`;
       if (aiCache[cacheKey]) return;
 
@@ -824,7 +827,7 @@ export const YouTubeReactorApp: React.FC = () => {
         setAiLoading(false);
       }
     },
-    [settings.geminiApiKey, aiCache, activeLang]
+    [settings.geminiApiKey, userEmail, aiCache, activeLang]
   );
 
   const handleWordClick = async (word: string, lemma: string, cue: SubtitleCue, isPhrase = false) => {

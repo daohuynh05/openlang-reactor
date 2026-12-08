@@ -93,6 +93,11 @@ export class SupabaseCloudSync {
     return data.user ?? null;
   }
 
+  async getAccessToken(): Promise<string> {
+    const { data } = await this.client.auth.getSession();
+    return data.session?.access_token ?? '';
+  }
+
   async signIn(email: string, password: string): Promise<User> {
     const { data, error } = await this.client.auth.signInWithPassword({ email, password });
     if (error || !data.user) throw new Error(error?.message || 'Đăng nhập thất bại');

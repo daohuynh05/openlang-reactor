@@ -109,6 +109,7 @@ export function useAppStore() {
   const [items, setItemsState] = useState<SavedItem[]>(loadLocalItems);
   const [dailyActivity, setDailyActivity] = useState<Record<string, number>>(loadDailyActivity);
   const [userEmail, setUserEmail] = useState<string>('');
+  const [accessToken, setAccessToken] = useState<string>('');
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [syncMessage, setSyncMessage] = useState<string>('');
 
@@ -146,10 +147,13 @@ export function useAppStore() {
       const user = await cloud.getUser();
       if (!user) {
         setUserEmail('');
+        setAccessToken('');
         setSyncStatus('idle');
         return;
       }
       setUserEmail(user.email || '');
+      const tok = await cloud.getAccessToken();
+      setAccessToken(tok);
       const remote = await cloud.fetchAllItems();
       const merged = mergeSavedItems(items, remote);
       persistItems(merged);
@@ -293,6 +297,7 @@ export function useAppStore() {
   const signOut = useCallback(async () => {
     if (cloud) await cloud.signOut();
     setUserEmail('');
+    setAccessToken('');
     setSyncStatus('idle');
     setSyncMessage('');
     // Clear local items cache so another user signing in on this browser won't merge previous user's items
@@ -304,6 +309,7 @@ export function useAppStore() {
     items,
     studyStats,
     userEmail,
+    accessToken,
     syncStatus,
     syncMessage,
     updateSettings,
