@@ -295,7 +295,9 @@ export function useAppStore() {
     setUserEmail('');
     setSyncStatus('idle');
     setSyncMessage('');
-  }, [cloud]);
+    // Clear local items cache so another user signing in on this browser won't merge previous user's items
+    persistItems([]);
+  }, [cloud, persistItems]);
 
   return {
     settings,

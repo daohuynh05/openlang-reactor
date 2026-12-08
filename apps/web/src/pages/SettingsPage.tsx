@@ -88,7 +88,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Cloud className="h-5 w-5 text-violet-400" />
-            <h2 className="font-bold text-white">Supabase Cloud Sync ($0 Free Tier)</h2>
+            <h2 className="font-bold text-white">Tài khoản & Đồng bộ Đám mây</h2>
           </div>
           {userEmail && (
             <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
@@ -98,25 +98,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
 
         <p className="text-xs leading-relaxed text-slate-400">
-          Dán Project URL và Anon Key từ dự án Supabase miễn phí của bạn (đã chạy file{' '}
-          <code className="text-violet-300">supabase/schema.sql</code>) để đồng bộ từ vựng giữa YouTube Extension trên PC và điện thoại.
+          Đăng nhập cùng 1 tài khoản trên Chrome Extension (máy tính) và ứng dụng này (điện thoại) để tự động đồng bộ toàn bộ từ vựng, câu thoại, ảnh chụp video và tiến độ ôn tập.
         </p>
-
-        <div className="grid gap-3">
-          <input
-            value={settings.supabaseUrl}
-            onChange={(e) => onUpdateSettings({ supabaseUrl: e.target.value })}
-            placeholder="https://your-project.supabase.co"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
-          />
-          <input
-            type="password"
-            value={settings.supabaseAnonKey}
-            onChange={(e) => onUpdateSettings({ supabaseAnonKey: e.target.value })}
-            placeholder="Supabase Anon Public Key"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
-          />
-        </div>
 
         {userEmail ? (
           <div className="flex flex-wrap items-center gap-2 pt-1">

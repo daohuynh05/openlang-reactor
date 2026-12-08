@@ -354,6 +354,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'CLOUD_SIGN_OUT': {
           const cloud = await getCloudSync();
           if (cloud) await cloud.signOut();
+          await setLocalItems([]);
           sendResponse({ ok: true });
           return;
         }

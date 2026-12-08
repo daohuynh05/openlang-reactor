@@ -393,7 +393,7 @@ const Popup: React.FC = () => {
         </div>
       )}
 
-      {/* Cloud Sync & Settings Toggle */}
+      {/* Cloud Sync & AI Key Toggle */}
       <button
         onClick={() => setShowCloudConfig((v) => !v)}
         style={{
@@ -407,32 +407,13 @@ const Popup: React.FC = () => {
           cursor: 'pointer',
         }}
       >
-        ☁️ Cấu hình Cloud Sync (Supabase) & AI Key {showCloudConfig ? '▲' : '▼'}
+        ☁️ Tài khoản Đồng bộ & AI Key {showCloudConfig ? '▲' : '▼'}
       </button>
 
       {showCloudConfig && (
         <div style={{ background: '#1e293b', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <input
-            placeholder="Web App URL (vd: https://openlang.vercel.app)"
-            value={settings.webAppUrl}
-            onChange={(e) => updateSettings({ webAppUrl: e.target.value })}
-            style={inputStyle}
-          />
-          <input
-            placeholder="Supabase Project URL"
-            value={settings.supabaseUrl}
-            onChange={(e) => updateSettings({ supabaseUrl: e.target.value })}
-            style={inputStyle}
-          />
-          <input
-            placeholder="Supabase Anon Key"
-            type="password"
-            value={settings.supabaseAnonKey}
-            onChange={(e) => updateSettings({ supabaseAnonKey: e.target.value })}
-            style={inputStyle}
-          />
-          <input
-            placeholder="Gemini API Key (tùy chọn cho AI giải thích)"
+            placeholder="Gemini API Key (tùy chọn cho AI dịch & giải thích)"
             type="password"
             value={settings.geminiApiKey}
             onChange={(e) => updateSettings({ geminiApiKey: e.target.value })}
@@ -451,7 +432,7 @@ const Popup: React.FC = () => {
           ) : (
             <>
               <input
-                placeholder="Email Supabase"
+                placeholder="Email tài khoản"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={inputStyle}
