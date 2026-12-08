@@ -7,7 +7,7 @@ import {
   type SavedItem,
   type UserSettings,
 } from '@openlang/shared';
-import { Cloud, Download, LogOut, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import { CheckCircle2, Cloud, Download, LogOut, RefreshCw, Sparkles, Upload, X, AlertCircle } from 'lucide-react';
 
 interface SettingsPageProps {
   settings: UserSettings;
@@ -48,21 +48,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToast({ text, type });
+    window.setTimeout(() => {
+      setToast((cur) => (cur?.text === text ? null : cur));
+    }, 5000);
+  };
+
   const handleAuth = async (mode: 'in' | 'up') => {
-    setFeedback('');
+    setToast(null);
+    setAuthLoading(true);
     try {
       if (mode === 'in') {
         await onSignIn(email, password);
-        setFeedback('Đăng nhập & đồng bộ thành công!');
+        showToast('Đăng nhập & đồng bộ thành công!', 'success');
       } else {
         await onSignUp(email, password);
-        setFeedback('Đăng ký thành công! Hãy kiểm tra email xác nhận của Supabase.');
+        showToast('Đăng ký thành công! Hãy kiểm tra email xác nhận của Supabase.', 'success');
       }
     } catch (err) {
-      setFeedback(`Lỗi: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(`Lỗi: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -73,14 +84,40 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       const text = await file.text();
       const parsed = parseJsonBackup(text);
       const total = await onImport(parsed);
-      setFeedback(`Đã nhập backup thành công! Tổng cộng ${total} mục.`);
+      showToast(`Đã nhập backup thành công! Tổng cộng ${total} mục.`, 'success');
     } catch (err) {
-      setFeedback(`Lỗi import: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(`Lỗi import: ${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   };
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 space-y-6 overflow-y-auto p-4 pb-24 md:p-8">
+      {/* Top Floating Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed left-1/2 top-5 z-50 flex w-[92vw] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-2xl backdrop-blur-md ${
+            toast.type === 'error'
+              ? 'border-rose-500/50 bg-rose-950/90 text-rose-100'
+              : 'border-emerald-500/50 bg-emerald-950/90 text-emerald-100'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {toast.type === 'error' ? (
+              <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
+            ) : (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+            )}
+            <span>{toast.text}</span>
+          </div>
+          <button
+            onClick={() => setToast(null)}
+            className="rounded-lg p-1 opacity-75 hover:bg-white/10 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       <h1 className="text-2xl font-bold text-white">Cài đặt & Đồng bộ Đám mây</h1>
 
       {/* Cloud Sync Section */}
@@ -139,17 +176,30 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="flex gap-2">
               <button
                 onClick={() => handleAuth('in')}
-                className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                disabled={authLoading}
+                className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
-                Đăng nhập & Đồng bộ
+                {authLoading ? 'Đang xử lý...' : 'Đăng nhập & Đồng bộ'}
               </button>
               <button
                 onClick={() => handleAuth('up')}
-                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                disabled={authLoading}
+                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
               >
                 Tạo tài khoản mới
               </button>
             </div>
+            {toast && (
+              <div
+                className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+                  toast.type === 'error'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                }`}
+              >
+                {toast.text}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -200,12 +250,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <input ref={fileRef} type="file" accept=".json" onChange={handleFileImport} className="hidden" />
         </div>
       </section>
-
-      {feedback && (
-        <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-200">
-          {feedback}
-        </div>
-      )}
     </div>
   );
 };
