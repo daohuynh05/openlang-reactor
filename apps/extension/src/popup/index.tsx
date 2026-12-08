@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  DEFAULT_AI_PROMPTS,
   DEFAULT_SETTINGS,
   type LanguageCode,
   type SubtitleThemePreset,
@@ -418,6 +419,22 @@ const Popup: React.FC = () => {
             value={settings.geminiApiKey}
             onChange={(e) => updateSettings({ geminiApiKey: e.target.value })}
             style={inputStyle}
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: '#94a3b8' }}>AI Prompts (&lt;WORD&gt;, &lt;CONTEXT&gt;)</span>
+            <button
+              onClick={() => updateSettings({ aiPrompts: DEFAULT_AI_PROMPTS })}
+              style={{ border: 'none', background: 'transparent', color: '#a78bfa', fontSize: 10, cursor: 'pointer' }}
+            >
+              Mặc định
+            </button>
+          </div>
+          <textarea
+            rows={4}
+            value={settings.aiPrompts ?? DEFAULT_AI_PROMPTS}
+            onChange={(e) => updateSettings({ aiPrompts: e.target.value })}
+            style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 11, resize: 'vertical' }}
           />
 
           {userEmail ? (

@@ -1,6 +1,31 @@
-import type { DictDefinition, DictLookupResult, ExplainMode, LanguageCode, NativeLanguageCode } from '../types.js';
+import { DEFAULT_AI_PROMPTS, type DictDefinition, type DictLookupResult, type ExplainMode, type LanguageCode, type NativeLanguageCode } from '../types.js';
 import { lemmatizeWord } from './lemmatizer.js';
 import { getPinyin } from './tokenizer.js';
+
+export interface CustomAiPrompt {
+  id: string;
+  label: string;
+  template: string;
+}
+
+export function parseAiPrompts(raw?: string): CustomAiPrompt[] {
+  const source = (raw && raw.trim() ? raw : DEFAULT_AI_PROMPTS).split(/\r?\n/);
+  const list: CustomAiPrompt[] = [];
+  for (let i = 0; i < source.length; i++) {
+    const line = source[i].trim();
+    if (!line) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const label = line.slice(0, colonIdx).trim();
+    const template = line.slice(colonIdx + 1).trim();
+    if (label && template) {
+      list.push({ id: `p_${i}_${label}`, label, template });
+    }
+  }
+  return list.length > 0
+    ? list
+    : [{ id: 'p_0_default', label: 'Giải thích', template: 'Vui lòng giải thích cách sử dụng từ <WORD> trong câu này: <CONTEXT>' }];
+}
 
 export async function translateText(
   text: string,
@@ -233,28 +258,37 @@ export async function explainWithGemini(
   contextSentence: string,
   lang: LanguageCode,
   apiKey: string,
-  mode: ExplainMode = 'explain'
+  mode: ExplainMode = 'explain',
+  customTemplate?: string
 ): Promise<string> {
   if (!apiKey.trim()) {
-    throw new Error('Chưa nhập Gemini API Key trong Popup Cài đặt.');
+    throw new Error('Chưa nhập Gemini API Key trong Cài đặt.');
   }
 
   const langName = lang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
-  const taskInstruction =
-    mode === 'examples'
-      ? `Đưa ra 3 câu ví dụ giao tiếp tự nhiên có dùng từ "${word}" (từ ngắn đến vừa), mỗi câu kèm bản dịch tiếng Việt ngay bên dưới.`
-      : mode === 'grammar'
-        ? `Phân tích ngắn gọn ngữ pháp của từ "${word}" trong câu này: từ loại, dạng chia (số nhiều/thì/động từ nguyên mẫu...), cấu trúc đi kèm thường gặp (collocations/prepositions) và lưu ý tránh sai.`
-        : `Giải thích thật tự nhiên và ngắn gọn (2–3 câu) nghĩa sát nhất của "${word}" trong đúng ngữ cảnh câu này, tương tự phong cách Language Reactor.`;
+  let prompt: string;
+  if (customTemplate && customTemplate.trim()) {
+    const ctx = contextSentence?.trim() || word;
+    prompt = customTemplate
+      .replace(/<WORD>/gi, `"${word}"`)
+      .replace(/<CONTEXT>/gi, `"${ctx}"`);
+  } else {
+    const taskInstruction =
+      mode === 'examples'
+        ? `Đưa ra tối đa 5 câu ví dụ sử dụng từ "${word}" được sử dụng trong câu này. Viết mỗi ví dụ bằng ${langName}, sau đó là bản dịch tiếng Việt.`
+        : mode === 'grammar'
+          ? `Giải thích ngữ pháp của từ "${word}" trong câu này (từ loại, dạng chia, cấu trúc đi kèm).`
+          : `Giải thích ngắn gọn, dễ hiểu cách sử dụng từ "${word}" trong ngữ cảnh câu này bằng tiếng Việt.`;
 
-  const prompt = [
-    `Bạn là gia sư dạy ${langName} cho người Việt. Trả lời ngắn gọn, súc tích, không rườm rà.`,
-    `- Từ/cụm từ: "${word}"`,
-    contextSentence ? `- Câu ngữ cảnh: "${contextSentence}"` : '',
-    `- Yêu cầu: ${taskInstruction}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+    prompt = [
+      `Bạn là gia sư dạy ${langName} cho người Việt. Trả lời ngắn gọn, súc tích.`,
+      `- Từ/cụm từ: "${word}"`,
+      contextSentence ? `- Câu ngữ cảnh: "${contextSentence}"` : '',
+      `- Yêu cầu: ${taskInstruction}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
   const res = await fetch(url, {

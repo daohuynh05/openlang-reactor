@@ -82,6 +82,12 @@ export interface SupabaseConfig {
 
 export type SubtitleThemePreset = 'cinema' | 'netflix' | 'contrast' | 'light';
 
+export const DEFAULT_AI_PROMPTS = [
+  'Giải thích: Vui lòng giải thích cách sử dụng từ <WORD> trong câu này: <CONTEXT>',
+  'Ví dụ: Vui lòng đưa ra tối đa 5 câu ví dụ sử dụng từ <WORD> được sử dụng trong câu này: <CONTEXT>. Viết mỗi ví dụ bằng cùng ngôn ngữ với từ, sau đó là bản dịch. Chỉ đưa ra các ví dụ riêng biệt.',
+  'Ngữ pháp: Vui lòng giải thích ngữ pháp của từ <WORD> trong câu này: <CONTEXT>',
+].join('\n');
+
 export interface UserSettings {
   studyLang: LanguageCode;
   nativeLang: NativeLanguageCode;
@@ -98,6 +104,7 @@ export interface UserSettings {
   transColor: string;
   bgOpacity: number;
   geminiApiKey: string;
+  aiPrompts: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
   webAppUrl: string;
@@ -119,6 +126,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   transColor: '#e2e8f0',
   bgOpacity: 0.78,
   geminiApiKey: '',
+  aiPrompts: DEFAULT_AI_PROMPTS,
   supabaseUrl: 'https://plxqbfgzaekviothmgrw.supabase.co',
   supabaseAnonKey: 'sb_publishable_z2u0qN2Av48O_FSQlYZmew_l6c2M2gI',
   webAppUrl: 'https://openlang-reactor.vercel.app',

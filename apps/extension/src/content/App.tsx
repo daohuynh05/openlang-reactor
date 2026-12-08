@@ -4,9 +4,11 @@ import {
   DEFAULT_SETTINGS,
   getItemCompositeKey,
   normalizePhraseKey,
+  parseAiPrompts,
   speakText,
   tokenizeText,
   type ColorTag,
+  type CustomAiPrompt,
   type DictLookupResult,
   type ExplainMode,
   type LanguageCode,
@@ -306,9 +308,11 @@ export const YouTubeReactorApp: React.FC = () => {
   } | null>(null);
   const [lookupResult, setLookupResult] = useState<DictLookupResult | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
-  const [studyTab, setStudyTab] = useState<ExplainMode>('explain');
+  const [activePromptIdx, setActivePromptIdx] = useState<number>(0);
   const [aiCache, setAiCache] = useState<Record<string, string>>({});
   const [aiLoading, setAiLoading] = useState(false);
+
+  const customPrompts = useMemo(() => parseAiPrompts(settings.aiPrompts), [settings.aiPrompts]);
   const [wordRanks, setWordRanks] = useState<Record<string, number>>({});
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
   const [loopCue, setLoopCue] = useState<boolean>(false);
@@ -795,18 +799,23 @@ export const YouTubeReactorApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled, isWatchPage, cues, activeCueIdx, seekToCue, toggleAutoPause, toggleLoopCue, toggleBlurTranslation]);
 
-  // Fetch AI explanation automatically for active studyTab when Gemini key is set
-  const loadAiForTab = useCallback(
-    async (word: string, cue: SubtitleCue, mode: ExplainMode) => {
+  // Fetch AI explanation automatically for active prompt tab when Gemini key is set
+  const loadAiForPrompt = useCallback(
+    async (word: string, cue: SubtitleCue, promptObj: CustomAiPrompt) => {
       if (!settings.geminiApiKey) return;
-      const cacheKey = `${word.toLowerCase()}::${cue.id}::${mode}`;
+      const cacheKey = `${word.toLowerCase()}::${cue.id}::${promptObj.id}`;
       if (aiCache[cacheKey]) return;
 
       setAiLoading(true);
       try {
         const res = await sendRuntimeMessage<{ ok: boolean; explanation?: string }>({
           type: 'EXPLAIN_AI',
-          payload: { word, sentence: cue.text, lang: activeLang, mode },
+          payload: {
+            word,
+            sentence: cue.text,
+            lang: activeLang,
+            template: promptObj.template,
+          },
         });
         if (res.ok && res.explanation) {
           setAiCache((prev) => ({ ...prev, [cacheKey]: res.explanation! }));
@@ -823,12 +832,14 @@ export const YouTubeReactorApp: React.FC = () => {
     if (video && !video.paused) video.pause();
 
     setSelectedWord({ word, lemma, isPhrase, cue });
-    setStudyTab('explain');
+    setActivePromptIdx(0);
     setLookupResult(null);
     setLookupLoading(true);
     speakText(word, activeLang, settings.ttsRate);
 
-    loadAiForTab(word, cue, 'explain');
+    if (customPrompts[0]) {
+      loadAiForPrompt(word, cue, customPrompts[0]);
+    }
 
     try {
       const res = await sendRuntimeMessage<{ ok: boolean; result: DictLookupResult }>({
@@ -843,6 +854,14 @@ export const YouTubeReactorApp: React.FC = () => {
     }
   };
 
+  const handleSwitchPromptTab = (idx: number) => {
+    setActivePromptIdx(idx);
+    const promptObj = customPrompts[idx];
+    if (selectedWord && promptObj) {
+      loadAiForPrompt(selectedWord.word, selectedWord.cue, promptObj);
+    }
+  };
+
   // Drag-select 2+ words on subtitle -> lookup & save as Phrasal Verb / Idiom!
   const handleSubtitleMouseUp = (cue: SubtitleCue) => {
     const root = playerPortalEl?.getRootNode() as (ShadowRoot & { getSelection?: () => Selection | null }) | null;
@@ -854,13 +873,6 @@ export const YouTubeReactorApp: React.FC = () => {
     if (wordCount >= 2) {
       sel?.removeAllRanges();
       handleWordClick(raw, normalizePhraseKey(raw, activeLang), cue, true);
-    }
-  };
-
-  const handleSwitchStudyTab = (mode: ExplainMode) => {
-    setStudyTab(mode);
-    if (selectedWord) {
-      loadAiForTab(selectedWord.word, selectedWord.cue, mode);
     }
   };
 
@@ -945,12 +957,24 @@ export const YouTubeReactorApp: React.FC = () => {
   const activeTokens = activeCue ? tokenizeText(activeCue.text, activeLang) : [];
   const selectedExisting = selectedWord ? savedWordMap.get(selectedWord.lemma) : undefined;
   const rankVis = getRankVisual(lookupResult?.frequencyRank ?? selectedExisting?.frequency_rank);
-  const currentAiKey = selectedWord ? `${selectedWord.word.toLowerCase()}::${selectedWord.cue.id}::${studyTab}` : '';
+  const activePrompt = customPrompts[activePromptIdx] || customPrompts[0];
+  const fallbackMode: ExplainMode =
+    activePromptIdx === 1 ? 'examples' : activePromptIdx === 2 ? 'grammar' : 'explain';
+  const currentAiKey =
+    selectedWord && activePrompt
+      ? `${selectedWord.word.toLowerCase()}::${selectedWord.cue.id}::${activePrompt.id}`
+      : '';
   const studyContent = selectedWord
     ? aiCache[currentAiKey] ||
       (aiLoading
         ? '✨ Gemini đang phân tích...'
-        : buildOfflineStudyFallback(studyTab, selectedWord.word, selectedWord.lemma, lookupResult, selectedWord.cue))
+        : buildOfflineStudyFallback(
+            fallbackMode,
+            selectedWord.word,
+            selectedWord.lemma,
+            lookupResult,
+            selectedWord.cue
+          ))
     : '';
 
   // Compute live CSS variables from user's chosen theme, font size, colors & opacity
@@ -1051,25 +1075,16 @@ export const YouTubeReactorApp: React.FC = () => {
         </div>
 
         <div className="olr-study-card">
-          <div className="olr-study-tabs">
-            <button
-              className={`olr-study-tab ${studyTab === 'explain' ? 'active' : ''}`}
-              onClick={() => handleSwitchStudyTab('explain')}
-            >
-              Giải thích
-            </button>
-            <button
-              className={`olr-study-tab ${studyTab === 'examples' ? 'active' : ''}`}
-              onClick={() => handleSwitchStudyTab('examples')}
-            >
-              Ví dụ
-            </button>
-            <button
-              className={`olr-study-tab ${studyTab === 'grammar' ? 'active' : ''}`}
-              onClick={() => handleSwitchStudyTab('grammar')}
-            >
-              Ngữ pháp
-            </button>
+          <div className="olr-study-tabs" style={{ flexWrap: 'wrap' }}>
+            {customPrompts.map((p, idx) => (
+              <button
+                key={p.id}
+                className={`olr-study-tab ${activePromptIdx === idx ? 'active' : ''}`}
+                onClick={() => handleSwitchPromptTab(idx)}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
           <div className="olr-study-body">{studyContent}</div>
         </div>

@@ -228,6 +228,7 @@ export const App: React.FC = () => {
             studyLang={store.settings.studyLang}
             ttsRate={store.settings.ttsRate}
             geminiApiKey={store.settings.geminiApiKey}
+            aiPrompts={store.settings.aiPrompts}
             selectedItem={selectedItem}
             initialQuery={drawerQuery}
             onSave={async (partial) => {

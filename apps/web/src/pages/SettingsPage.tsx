@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  DEFAULT_AI_PROMPTS,
   exportToAnkiTsv,
   exportToCsv,
   exportToJson,
@@ -204,11 +205,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         )}
       </section>
 
-      {/* AI Key Section */}
+      {/* AI Key & Custom Prompts Section */}
       <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
         <div className="flex items-center gap-2">
           <Sparkles className="h-5 w-5 text-amber-400" />
-          <h2 className="font-bold text-white">Trợ lý AI giải thích ngữ cảnh (Tùy chọn)</h2>
+          <h2 className="font-bold text-white">Trợ lý AI & Tùy chỉnh Prompts</h2>
         </div>
         <input
           type="password"
@@ -217,6 +218,30 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           placeholder="Dán Gemini API Key miễn phí (từ aistudio.google.com)"
           className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-violet-500 focus:outline-none"
         />
+
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              AI Assistant Prompts (mỗi dòng 1 tab: <code className="text-violet-300">Tên tab: ... &lt;WORD&gt; ... &lt;CONTEXT&gt;</code>)
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSettings({ aiPrompts: DEFAULT_AI_PROMPTS });
+                showToast('Đã khôi phục 3 AI Prompts mặc định.', 'success');
+              }}
+              className="text-xs font-semibold text-violet-400 hover:underline"
+            >
+              Khôi phục mặc định
+            </button>
+          </div>
+          <textarea
+            rows={4}
+            value={settings.aiPrompts ?? DEFAULT_AI_PROMPTS}
+            onChange={(e) => onUpdateSettings({ aiPrompts: e.target.value })}
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200 focus:border-violet-500 focus:outline-none"
+          />
+        </div>
       </section>
 
       {/* Export / Import Section */}

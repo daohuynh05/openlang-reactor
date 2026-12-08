@@ -264,13 +264,21 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
         case 'EXPLAIN_AI': {
           const settings = await getSettings();
-          const { word, sentence, lang, mode } = message.payload as {
+          const { word, sentence, lang, mode, template } = message.payload as {
             word: string;
             sentence: string;
             lang: LanguageCode;
             mode?: 'explain' | 'examples' | 'grammar';
+            template?: string;
           };
-          const explanation = await explainWithGemini(word, sentence, lang, settings.geminiApiKey, mode ?? 'explain');
+          const explanation = await explainWithGemini(
+            word,
+            sentence,
+            lang,
+            settings.geminiApiKey,
+            mode ?? 'explain',
+            template
+          );
           sendResponse({ ok: true, explanation });
           return;
         }

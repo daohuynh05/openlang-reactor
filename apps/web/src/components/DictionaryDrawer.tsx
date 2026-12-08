@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   buildYouTubeTimestampUrl,
   explainWithGemini,
   lemmatizeWord,
   lookupWord,
+  parseAiPrompts,
   speakText,
   type ColorTag,
+  type CustomAiPrompt,
   type DictLookupResult,
   type LanguageCode,
   type SavedItem,
@@ -19,6 +21,7 @@ interface DictionaryDrawerProps {
   studyLang: LanguageCode;
   ttsRate: number;
   geminiApiKey: string;
+  aiPrompts?: string;
   selectedItem: SavedItem | null;
   initialQuery?: string;
   onSave: (
@@ -41,6 +44,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   studyLang,
   ttsRate,
   geminiApiKey,
+  aiPrompts,
   selectedItem,
   initialQuery = '',
   onSave,
@@ -51,8 +55,11 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   const [lookup, setLookup] = useState<DictLookupResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState('');
+  const [activePromptIdx, setActivePromptIdx] = useState(0);
   const [aiText, setAiText] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+
+  const customPrompts = useMemo(() => parseAiPrompts(aiPrompts), [aiPrompts]);
 
   useEffect(() => {
     const q = selectedItem?.text || initialQuery || '';
@@ -100,8 +107,9 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
     });
   };
 
-  const handleAskAi = async () => {
+  const handleAskAi = async (promptObj?: CustomAiPrompt) => {
     if (!activeWord) return;
+    const chosen = promptObj || customPrompts[activePromptIdx] || customPrompts[0];
     setTab('ai');
     setAiLoading(true);
     try {
@@ -109,7 +117,9 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
         activeWord,
         selectedItem?.context_sentence || '',
         activeLang,
-        geminiApiKey
+        geminiApiKey,
+        'explain',
+        chosen?.template
       );
       setAiText(res);
     } catch (err) {
@@ -322,13 +332,35 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
             </>
           ) : (
             <div className="space-y-3">
+              {/* Custom Prompt Tabs */}
+              <div className="flex flex-wrap gap-1.5">
+                {customPrompts.map((p, idx) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      setActivePromptIdx(idx);
+                      handleAskAi(p);
+                    }}
+                    disabled={aiLoading}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      activePromptIdx === idx
+                        ? 'bg-violet-600 text-white'
+                        : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-violet-500'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
               <button
-                onClick={handleAskAi}
+                onClick={() => handleAskAi()}
                 disabled={aiLoading}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
-                {aiLoading ? 'Gemini đang phân tích...' : `Giải thích "${activeWord}" bằng Gemini AI`}
+                {aiLoading
+                  ? 'Gemini đang phân tích...'
+                  : `${customPrompts[activePromptIdx]?.label || 'Giải thích'} "${activeWord}"`}
               </button>
               {aiText ? (
                 <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm leading-relaxed text-slate-200">
