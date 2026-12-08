@@ -117,6 +117,12 @@ const targets = [
     outfile: path.join(dist, 'popup.js'),
     format: 'esm',
   },
+  {
+    ...common,
+    entryPoints: [path.join(root, 'src', 'webapp-bridge.ts')],
+    outfile: path.join(dist, 'webapp-bridge.js'),
+    format: 'iife',
+  },
 ];
 
 if (isWatch) {

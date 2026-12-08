@@ -38,6 +38,8 @@ const COLORS: Array<{ key: ColorTag; bg: string; label: string }> = [
   { key: 'blue', bg: 'bg-sky-500', label: 'Xanh dương' },
 ];
 
+const lookupCache = new Map<string, DictLookupResult>();
+
 export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   open,
   onClose,
@@ -61,18 +63,49 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
 
   const customPrompts = useMemo(() => parseAiPrompts(aiPrompts), [aiPrompts]);
 
+  const targetText = selectedItem?.text || initialQuery || '';
+  const targetLang = selectedItem?.language_code || studyLang;
+  const targetItemId = selectedItem?.id || '';
+
+  // Sync notes only when switching to a different saved item
   useEffect(() => {
-    const q = selectedItem?.text || initialQuery || '';
-    setQuery(q);
     setNotes(selectedItem?.notes || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetItemId]);
+
+  // Only fetch dictionary lookup when the actual word or language changes (NOT on stage/color edits!)
+  useEffect(() => {
+    if (!open) return;
+    setQuery(targetText);
     setAiText('');
-    if (q && open) {
-      setLoading(true);
-      lookupWord(q, selectedItem?.language_code || studyLang, 'vi')
-        .then(setLookup)
-        .finally(() => setLoading(false));
+    if (!targetText) {
+      setLookup(null);
+      return;
     }
-  }, [selectedItem, initialQuery, open, studyLang]);
+
+    const cacheKey = `${targetLang}::${targetText.toLowerCase()}`;
+    const cached = lookupCache.get(cacheKey);
+    if (cached) {
+      setLookup(cached);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    lookupWord(targetText, targetLang, 'vi')
+      .then((res) => {
+        lookupCache.set(cacheKey, res);
+        if (!cancelled) setLookup(res);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetText, targetLang, open]);
 
   if (!open) return null;
 

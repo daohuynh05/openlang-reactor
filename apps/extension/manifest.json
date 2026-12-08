@@ -44,6 +44,11 @@
       "matches": ["*://*.youtube.com/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://openlang-reactor.vercel.app/*"],
+      "js": ["webapp-bridge.js"],
+      "run_at": "document_idle"
     }
   ]
 }

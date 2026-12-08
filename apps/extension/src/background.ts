@@ -373,6 +373,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           return;
         }
 
+        case 'SYNC_WEBAPP_SESSION': {
+          const cloud = await getCloudSync();
+          if (!cloud) {
+            sendResponse({ ok: false });
+            return;
+          }
+          const { access_token, refresh_token } = message.payload as {
+            access_token: string;
+            refresh_token: string;
+          };
+          const user = await cloud.setSession(access_token, refresh_token);
+          if (user) {
+            const syncRes = await syncWithCloud();
+            sendResponse({ ok: true, email: user.email, items: syncRes.items });
+          } else {
+            sendResponse({ ok: false });
+          }
+          return;
+        }
+
         default:
           sendResponse({ ok: false, error: 'Unknown message type' });
       }

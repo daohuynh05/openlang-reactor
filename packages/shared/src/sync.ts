@@ -112,6 +112,12 @@ export class SupabaseCloudSync {
     await this.client.auth.signOut();
   }
 
+  async setSession(access_token: string, refresh_token: string): Promise<User | null> {
+    const { data, error } = await this.client.auth.setSession({ access_token, refresh_token });
+    if (error) return null;
+    return data.user ?? null;
+  }
+
   async fetchAllItems(): Promise<SavedItem[]> {
     const user = await this.getUser();
     if (!user) return [];
