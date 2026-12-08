@@ -364,11 +364,13 @@ export const YouTubeReactorApp: React.FC = () => {
         btn.className = 'ytp-button';
         btn.style.cssText =
           'display:inline-flex;align-items:center;justify-content:center;width:auto;padding:0 8px;vertical-align:top;cursor:pointer;';
-        btn.addEventListener('click', async (e) => {
+        btn.addEventListener('click', (e) => {
           e.stopPropagation();
           setEnabled((prev) => {
             const next = !prev;
-            sendRuntimeMessage({ type: 'SET_ENABLED', enabled: next }).catch(() => {});
+            sendRuntimeMessage({ type: 'SET_ENABLED', enabled: next }).catch((err) => {
+              console.error('[OpenLang][Toggle] SET_ENABLED failed:', err);
+            });
             showToast(next ? 'OpenLang Reactor: ĐÃ BẬT' : 'OpenLang Reactor: ĐÃ TẮT');
             return next;
           });
@@ -860,7 +862,9 @@ export const YouTubeReactorApp: React.FC = () => {
         e.preventDefault();
         setEnabled((prev) => {
           const next = !prev;
-          chrome.storage.local.set({ olr_enabled: next });
+          sendRuntimeMessage({ type: 'SET_ENABLED', enabled: next }).catch((err) => {
+            console.error('[OpenLang][Shortcut V] SET_ENABLED failed:', err);
+          });
           showToast(next ? 'Đã bật OpenLang (phím V)' : 'Đã tắt OpenLang (phím V)');
           return next;
         });
@@ -1039,6 +1043,24 @@ export const YouTubeReactorApp: React.FC = () => {
     showToast('Đang tải lại phụ đề từ YouTube...');
   };
 
+  // Compute live CSS variables from user's chosen theme, font size, colors & opacity
+  // IMPORTANT: Must stay ABOVE any early `return null` to obey React Rules of Hooks!
+  const subCardStyle = useMemo(() => {
+    const isLight = settings.subtitleTheme === 'light';
+    const isNetflix = settings.subtitleTheme === 'netflix';
+    const bgRgb = isLight ? '248, 250, 252' : '10, 12, 16';
+    const border = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.09)';
+    return {
+      '--olr-primary-size': `${settings.primaryFontSize || 28}px`,
+      '--olr-trans-size': `${settings.transFontSize || 19}px`,
+      '--olr-primary-color': settings.primaryColor || (isLight ? '#0f172a' : '#ffffff'),
+      '--olr-trans-color': settings.transColor || (isLight ? '#334155' : '#e2e8f0'),
+      '--olr-bg': isNetflix ? 'transparent' : `rgba(${bgRgb}, ${settings.bgOpacity ?? 0.78})`,
+      '--olr-border': isNetflix ? 'transparent' : border,
+      '--olr-blur': isNetflix || (settings.bgOpacity ?? 0.78) === 0 ? '0px' : '8px',
+    } as React.CSSProperties;
+  }, [settings]);
+
   if (!enabled || !isWatchPage) return null;
 
   const activeCue = activeCueIdx >= 0 ? cues[activeCueIdx] : null;
@@ -1068,23 +1090,6 @@ export const YouTubeReactorApp: React.FC = () => {
               hasAiAccess
             ))
     : '';
-
-  // Compute live CSS variables from user's chosen theme, font size, colors & opacity
-  const subCardStyle = useMemo(() => {
-    const isLight = settings.subtitleTheme === 'light';
-    const isNetflix = settings.subtitleTheme === 'netflix';
-    const bgRgb = isLight ? '248, 250, 252' : '10, 12, 16';
-    const border = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.09)';
-    return {
-      '--olr-primary-size': `${settings.primaryFontSize || 28}px`,
-      '--olr-trans-size': `${settings.transFontSize || 19}px`,
-      '--olr-primary-color': settings.primaryColor || (isLight ? '#0f172a' : '#ffffff'),
-      '--olr-trans-color': settings.transColor || (isLight ? '#334155' : '#e2e8f0'),
-      '--olr-bg': isNetflix ? 'transparent' : `rgba(${bgRgb}, ${settings.bgOpacity ?? 0.78})`,
-      '--olr-border': isNetflix ? 'transparent' : border,
-      '--olr-blur': isNetflix || (settings.bgOpacity ?? 0.78) === 0 ? '0px' : '8px',
-    } as React.CSSProperties;
-  }, [settings]);
 
   // Dictionary Popup JSX (floats right above the subtitle whenever a word is clicked; auto-closes on video play)
   const dictionaryPopup = selectedWord ? (
