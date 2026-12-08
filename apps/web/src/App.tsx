@@ -57,8 +57,8 @@ export const App: React.FC = () => {
 
   return (
     <ErrorBoundary>
-      {/* fixed inset-0 guarantees true full-bleed viewport on iOS standalone PWA with zero bottom gap */}
-      <div className="fixed inset-0 flex flex-col overflow-hidden bg-slate-950 text-slate-100 md:flex-row">
+      {/* app-shell uses 100lvh in iOS standalone PWA so bottom nav covers behind Home Indicator seamlessly */}
+      <div className="app-shell flex flex-col overflow-hidden bg-slate-950 text-slate-100 md:flex-row">
         {/* Desktop Left Sidebar */}
         <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-slate-800 bg-slate-900/80 p-3 md:flex">
           <div className="space-y-4">
@@ -328,10 +328,10 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* Mobile Bottom Navigation Bar (flex shrink-0 inside fixed inset-0 -> ZERO iOS bottom gap!) */}
+        {/* Mobile Bottom Navigation Bar (extends seamlessly behind iOS Home Indicator) */}
         <nav
           aria-label="Điều hướng chính"
-          className="flex shrink-0 items-center justify-around border-t border-slate-800 bg-slate-900/95 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] md:hidden"
+          className="ios-bottom-nav flex shrink-0 items-center justify-around border-t border-slate-800 bg-slate-900 md:hidden"
         >
           <button
             onClick={() => setRoute('saved')}

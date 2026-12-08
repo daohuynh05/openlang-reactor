@@ -1,5 +1,7 @@
 import type { LanguageCode } from '../types.js';
 
+const DEFAULT_TTS_PROXY_URL = 'https://openlang-reactor.vercel.app/api/tts';
+
 // Apple iOS/macOS novelty & robotic voices that sound distorted/warped when picked first alphabetically
 const NOVELTY_VOICE_PATTERN =
   /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|princess|vicki|victoria|deranged|hysterical|pipe organ|agnes|bruce)\b/i;
@@ -53,17 +55,14 @@ function pickNaturalVoice(voices: SpeechSynthesisVoice[], lang: LanguageCode): S
   );
   if (!cleanVoices.length) return null;
 
-  // 1. Prefer high-quality natural voices by name (e.g. Samantha, Daniel, Tingting, Google US English)
   for (const keyword of preferredList) {
     const match = cleanVoices.find((v) => v.name.toLowerCase().includes(keyword));
     if (match) return match;
   }
 
-  // 2. Next prefer exact locale default voice
   const localeDefault = cleanVoices.find((v) => v.default && v.lang.toLowerCase().startsWith(targetLocale));
   if (localeDefault) return localeDefault;
 
-  // 3. Otherwise let the OS pick its own default natural voice for utterance.lang
   return null;
 }
 
@@ -83,12 +82,33 @@ function speakViaSynthesis(cleaned: string, lang: LanguageCode, rate: number): v
     utterance.voice = preferredVoice;
   }
 
-  // Avoid unnecessary cancel() on iOS Safari when idle, as rapid cancel+speak can clip/warp audio
   if (synth.speaking || synth.pending) {
     synth.cancel();
     window.setTimeout(() => synth.speak(utterance), 60);
   } else {
     synth.speak(utterance);
+  }
+}
+
+function playAudioUrl(url: string, rate: number, onFail: () => void): void {
+  try {
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.playbackRate = Math.min(1.5, Math.max(0.6, rate));
+    activeAudioEl = audio;
+    audio.onerror = () => {
+      if (activeAudioEl === audio) activeAudioEl = null;
+      onFail();
+    };
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        onFail();
+      });
+    }
+  } catch {
+    onFail();
   }
 }
 
@@ -107,23 +127,20 @@ export function speakText(text: string, lang: LanguageCode, rate = 1, audioUrl?:
     activeAudioEl = null;
   }
 
-  // Play real human dictionary pronunciation audio when available (crystal clear on iOS)
+  const proxyUrl = `${DEFAULT_TTS_PROXY_URL}?lang=${encodeURIComponent(lang)}&text=${encodeURIComponent(cleaned.slice(0, 800))}`;
+
+  // 1. Prefer real human dictionary MP3 if explicitly provided
   if (audioUrl && audioUrl.startsWith('http')) {
-    try {
-      const audio = new Audio(audioUrl);
-      audio.playbackRate = Math.min(1.5, Math.max(0.6, rate));
-      activeAudioEl = audio;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          speakViaSynthesis(cleaned, lang, rate);
-        });
-      }
-      return;
-    } catch {
-      // Fall through to Web Speech synthesis
-    }
+    playAudioUrl(audioUrl, rate, () => {
+      // 2. Fallback to smooth neural-like TTS proxy stream
+      playAudioUrl(proxyUrl, rate, () => speakViaSynthesis(cleaned, lang, rate));
+    });
+    return;
   }
 
-  speakViaSynthesis(cleaned, lang, rate);
+  // 2. Use smooth continuous MP3 stream from /api/tts (natural on iOS Safari & Chrome)
+  playAudioUrl(proxyUrl, rate, () => {
+    // 3. Offline fallback to filtered Web Speech synthesis
+    speakViaSynthesis(cleaned, lang, rate);
+  });
 }

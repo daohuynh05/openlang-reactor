@@ -5,11 +5,12 @@
   body,
   #root {
     height: 100%;
-    min-height: 100%;
+    min-height: 100vh;
+    min-height: 100lvh;
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #020617;
+    background-color: #0f172a;
     color: #f1f5f9;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
@@ -35,6 +36,32 @@
       font-size: 16px;
     }
   }
+}
+
+/* Edge-to-edge shell: 100lvh in iOS standalone PWA so bottom bar never floats above Home Indicator */
+.app-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100vh;
+  height: 100lvh;
+}
+
+@supports (height: 100dvh) {
+  @media (display-mode: browser) {
+    .app-shell {
+      height: 100dvh;
+    }
+  }
+}
+
+.ios-bottom-nav {
+  padding-top: 6px;
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 22px));
+  padding-left: max(4px, env(safe-area-inset-left, 0px));
+  padding-right: max(4px, env(safe-area-inset-right, 0px));
 }
 
 .ios-scroll {
