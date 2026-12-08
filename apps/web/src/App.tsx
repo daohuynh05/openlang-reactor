@@ -11,7 +11,6 @@ import {
   PanelRightOpen,
   Settings,
   Volume2,
-  Youtube,
 } from 'lucide-react';
 import { DictionaryDrawer } from './components/DictionaryDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -20,10 +19,9 @@ import { ReaderPage } from './pages/ReaderPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SavedItemsPage } from './pages/SavedItemsPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { WatchPage } from './pages/WatchPage';
 import { useAppStore } from './store/useAppStore';
 
-type MainRoute = 'saved' | 'watch' | 'reader' | 'review' | 'flashcard' | 'settings';
+type MainRoute = 'saved' | 'reader' | 'review' | 'flashcard' | 'settings';
 
 export const App: React.FC = () => {
   const store = useAppStore();
@@ -96,16 +94,6 @@ export const App: React.FC = () => {
                 }`}
               >
                 <BookMarked className="h-4 w-4" /> Saved Items
-              </button>
-              <button
-                onClick={() => setRoute('watch')}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                  route === 'watch'
-                    ? 'bg-violet-600/20 text-violet-300 ring-1 ring-violet-500/40'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Youtube className="h-4 w-4" /> Xem YouTube
               </button>
               <button
                 onClick={() => setRoute('reader')}
@@ -194,15 +182,13 @@ export const App: React.FC = () => {
             <div className="hidden text-sm font-semibold text-slate-300 md:block">
               {route === 'saved'
                 ? 'Saved Items & Từ vựng'
-                : route === 'watch'
-                  ? 'Xem YouTube Song Ngữ'
-                  : route === 'reader'
-                    ? 'Đọc văn bản & Tô màu thanh điệu'
-                    : route === 'review'
-                      ? 'Ôn tập & Luyện nói'
-                      : route === 'flashcard'
-                        ? 'Flashcard SRS'
-                        : 'Cài đặt, Export Anki & Cloud Sync'}
+                : route === 'reader'
+                  ? 'Đọc văn bản & Tô màu thanh điệu'
+                  : route === 'review'
+                    ? 'Ôn tập & Luyện nói'
+                    : route === 'flashcard'
+                      ? 'Flashcard SRS'
+                      : 'Cài đặt, Export Anki & Cloud Sync'}
             </div>
 
             <div className="flex items-center gap-2">
@@ -247,17 +233,6 @@ export const App: React.FC = () => {
                 items={store.items}
                 onSelectItem={handleSelectItem}
                 onQuickSave={store.upsertItem}
-              />
-            )}
-            {route === 'watch' && (
-              <WatchPage
-                studyLang={store.settings.studyLang}
-                ttsRate={store.settings.ttsRate}
-                geminiApiKey={store.settings.geminiApiKey}
-                accessToken={store.accessToken}
-                items={store.items}
-                onSelectWord={(item, query) => handleSelectItem(item, query)}
-                onSavePhrase={store.upsertItem}
               />
             )}
             {route === 'reader' && (
@@ -335,23 +310,15 @@ export const App: React.FC = () => {
         >
           <button
             onClick={() => setRoute('saved')}
-            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold ${
+            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               route === 'saved' ? 'text-violet-400' : 'text-slate-400'
             }`}
           >
-            <BookMarked className="h-5 w-5" /> Saved
-          </button>
-          <button
-            onClick={() => setRoute('watch')}
-            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold ${
-              route === 'watch' ? 'text-violet-400' : 'text-slate-400'
-            }`}
-          >
-            <Youtube className="h-5 w-5" /> YouTube
+            <BookMarked className="h-5 w-5" /> Từ vựng
           </button>
           <button
             onClick={() => setRoute('reader')}
-            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold ${
+            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               route === 'reader' ? 'text-violet-400' : 'text-slate-400'
             }`}
           >
@@ -359,20 +326,20 @@ export const App: React.FC = () => {
           </button>
           <button
             onClick={() => setRoute('review')}
-            className={`relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold ${
+            className={`relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               route === 'review' || route === 'flashcard' ? 'text-violet-400' : 'text-slate-400'
             }`}
           >
             <Brain className="h-5 w-5" /> Ôn tập
             {dueCount > 0 && (
-              <span className="absolute right-2 top-0.5 rounded-full bg-violet-600 px-1.5 text-[9px] text-white">
+              <span className="absolute right-4 top-0.5 rounded-full bg-violet-600 px-1.5 text-[9px] text-white">
                 {dueCount}
               </span>
             )}
           </button>
           <button
             onClick={() => setRoute('settings')}
-            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold ${
+            className={`flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold ${
               route === 'settings' ? 'text-violet-400' : 'text-slate-400'
             }`}
           >
