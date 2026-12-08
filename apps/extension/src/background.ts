@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   SupabaseCloudSync,
   createSavedItemRecord,
+  explainAllTabsWithGemini,
   explainWithGemini,
   fetchWordFrequencyRank,
   getItemCompositeKey,
@@ -10,6 +11,7 @@ import {
   translateBatch,
   translateBatchWithGemini,
   translateText,
+  type CustomAiPrompt,
   type LanguageCode,
   type NativeLanguageCode,
   type SavedItem,
@@ -262,6 +264,28 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           }
 
           sendResponse({ ok: true, translations });
+          return;
+        }
+
+        case 'EXPLAIN_AI_ALL': {
+          const settings = await getSettings();
+          const cloud = await getCloudSync();
+          const accessToken = cloud ? await cloud.getAccessToken() : '';
+          const { word, sentence, lang, prompts } = message.payload as {
+            word: string;
+            sentence: string;
+            lang: LanguageCode;
+            prompts: CustomAiPrompt[];
+          };
+          const explanations = await explainAllTabsWithGemini(
+            word,
+            sentence,
+            lang,
+            prompts,
+            settings.geminiApiKey,
+            accessToken
+          );
+          sendResponse({ ok: true, explanations });
           return;
         }
 

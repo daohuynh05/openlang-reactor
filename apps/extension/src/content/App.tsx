@@ -849,32 +849,40 @@ export const YouTubeReactorApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled, isWatchPage, cues, activeCueIdx, seekToCue, toggleAutoPause, toggleLoopCue, toggleBlurTranslation]);
 
-  // Fetch AI explanation automatically for active prompt tab when Gemini key OR signed-in proxy is available
-  const loadAiForPrompt = useCallback(
-    async (word: string, cue: SubtitleCue, promptObj: CustomAiPrompt) => {
+  // Fetch ALL AI tabs (Giải thích | Ví dụ | Ngữ pháp) in ONE single Gemini prompt!
+  const loadAllAiPrompts = useCallback(
+    async (word: string, cue: SubtitleCue) => {
       if (!settings.geminiApiKey && !userEmail) return;
-      const cacheKey = `${word.toLowerCase()}::${cue.id}::${promptObj.id}`;
-      if (aiCache[cacheKey]) return;
+      if (!customPrompts.length) return;
+      const prefix = `${word.toLowerCase()}::${cue.id}::`;
+      const allCached = customPrompts.every((p) => Boolean(aiCache[`${prefix}${p.id}`]));
+      if (allCached) return;
 
       setAiLoading(true);
       try {
-        const res = await sendRuntimeMessage<{ ok: boolean; explanation?: string }>({
-          type: 'EXPLAIN_AI',
+        const res = await sendRuntimeMessage<{ ok: boolean; explanations?: Record<string, string> }>({
+          type: 'EXPLAIN_AI_ALL',
           payload: {
             word,
             sentence: cue.text,
             lang: activeLang,
-            template: promptObj.template,
+            prompts: customPrompts,
           },
         });
-        if (res.ok && res.explanation) {
-          setAiCache((prev) => ({ ...prev, [cacheKey]: res.explanation! }));
+        if (res.ok && res.explanations) {
+          setAiCache((prev) => {
+            const next = { ...prev };
+            for (const [pid, text] of Object.entries(res.explanations!)) {
+              if (text) next[`${prefix}${pid}`] = text;
+            }
+            return next;
+          });
         }
       } finally {
         setAiLoading(false);
       }
     },
-    [settings.geminiApiKey, userEmail, aiCache, activeLang]
+    [settings.geminiApiKey, userEmail, customPrompts, aiCache, activeLang]
   );
 
   const handleWordClick = async (word: string, lemma: string, cue: SubtitleCue, isPhrase = false) => {
@@ -887,9 +895,7 @@ export const YouTubeReactorApp: React.FC = () => {
     setLookupLoading(true);
     speakText(word, activeLang, settings.ttsRate);
 
-    if (customPrompts[0]) {
-      loadAiForPrompt(word, cue, customPrompts[0]);
-    }
+    loadAllAiPrompts(word, cue);
 
     try {
       const res = await sendRuntimeMessage<{ ok: boolean; result: DictLookupResult }>({
@@ -906,10 +912,6 @@ export const YouTubeReactorApp: React.FC = () => {
 
   const handleSwitchPromptTab = (idx: number) => {
     setActivePromptIdx(idx);
-    const promptObj = customPrompts[idx];
-    if (selectedWord && promptObj) {
-      loadAiForPrompt(selectedWord.word, selectedWord.cue, promptObj);
-    }
   };
 
   // Drag-select 2+ words on subtitle -> lookup & save as Phrasal Verb / Idiom!

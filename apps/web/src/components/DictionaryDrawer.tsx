@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   buildYouTubeTimestampUrl,
-  explainWithGemini,
+  explainAllTabsWithGemini,
   lemmatizeWord,
   lookupWord,
   parseAiPrompts,
   speakText,
   type ColorTag,
-  type CustomAiPrompt,
   type DictLookupResult,
   type LanguageCode,
   type SavedItem,
@@ -40,7 +39,7 @@ const COLORS: Array<{ key: ColorTag; bg: string; label: string }> = [
 ];
 
 const lookupCache = new Map<string, DictLookupResult>();
-const aiExplainCache = new Map<string, string>();
+const aiExplainCache = new Map<string, Record<string, string>>();
 
 function getRankVisual(rank?: number | null): { pct: number; color: string; label: string } {
   if (!rank) return { pct: 0, color: '#64748b', label: '—' };
@@ -68,7 +67,8 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState('');
   const [activePromptIdx, setActivePromptIdx] = useState(0);
-  const [aiText, setAiText] = useState('');
+  const [aiResults, setAiResults] = useState<Record<string, string>>({});
+  const [aiError, setAiError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
   const customPrompts = useMemo(() => parseAiPrompts(aiPrompts), [aiPrompts]);
@@ -87,9 +87,10 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   useEffect(() => {
     if (!open) return;
     setQuery(targetText);
-    setAiText('');
+    setAiError('');
     if (!targetText) {
       setLookup(null);
+      setAiResults({});
       return;
     }
 
@@ -116,8 +117,6 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
       cancelled = true;
     };
   }, [targetText, targetLang, open]);
-
-  if (!open) return null;
 
   const activeLang = selectedItem?.language_code || studyLang;
   const activeWord = selectedItem?.text || query.trim();
@@ -150,57 +149,61 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
     });
   };
 
-  const handleAskAi = async (promptObj?: CustomAiPrompt) => {
-    if (!activeWord) return;
-    const chosen = promptObj || customPrompts[activePromptIdx] || customPrompts[0];
-    if (!chosen) return;
+  const handleAskAiAll = async (wordOverride?: string, langOverride?: LanguageCode) => {
+    const word = wordOverride || activeWord;
+    const lang = langOverride || activeLang;
+    if (!word || !customPrompts.length) return;
 
-    const cacheKey = `${activeLang}::${activeWord.toLowerCase()}::${chosen.id}`;
+    const cacheKey = `${lang}::${word.toLowerCase()}::${selectedItem?.context_sentence || ''}`;
     const cached = aiExplainCache.get(cacheKey);
     if (cached) {
-      setAiText(cached);
+      setAiResults(cached);
+      setAiError('');
       return;
     }
 
     setAiLoading(true);
+    setAiError('');
     try {
-      const res = await explainWithGemini(
-        activeWord,
+      const res = await explainAllTabsWithGemini(
+        word,
         selectedItem?.context_sentence || '',
-        activeLang,
+        lang,
+        customPrompts,
         geminiApiKey,
-        'explain',
-        chosen.template,
         accessToken
       );
       aiExplainCache.set(cacheKey, res);
-      setAiText(res);
+      setAiResults(res);
     } catch (err) {
-      setAiText(err instanceof Error ? err.message : 'Lỗi gọi Gemini API.');
+      setAiError(err instanceof Error ? err.message : 'Lỗi gọi Gemini API.');
     } finally {
       setAiLoading(false);
     }
   };
 
-  // Auto-load first AI tab ("Giải thích") whenever opening a word while signed in or with API key
+  // Auto-load ALL 3 AI tabs ("Giải thích | Ví dụ | Ngữ pháp") in 1 single prompt when opening a word
   useEffect(() => {
     if (!open || !targetText) return;
     setActivePromptIdx(0);
-    const first = customPrompts[0];
-    if (!first) return;
-    const cacheKey = `${targetLang}::${targetText.toLowerCase()}::${first.id}`;
+    const cacheKey = `${targetLang}::${targetText.toLowerCase()}::${selectedItem?.context_sentence || ''}`;
     const cached = aiExplainCache.get(cacheKey);
     if (cached) {
-      setAiText(cached);
+      setAiResults(cached);
+      setAiError('');
       return;
     }
+    setAiResults({});
     if (geminiApiKey.trim() || accessToken?.trim()) {
-      handleAskAi(first);
-    } else {
-      setAiText('');
+      handleAskAiAll(targetText, targetLang);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetText, targetLang, open]);
+
+  if (!open) return null;
+
+  const activePromptObj = customPrompts[activePromptIdx] || customPrompts[0];
+  const aiText = (activePromptObj ? aiResults[activePromptObj.id] : '') || aiError;
 
   const ytUrl = selectedItem ? buildYouTubeTimestampUrl(selectedItem.video_id, selectedItem.timestamp_sec) : '';
 
@@ -359,10 +362,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                   {customPrompts.map((p, idx) => (
                     <button
                       key={p.id}
-                      onClick={() => {
-                        setActivePromptIdx(idx);
-                        handleAskAi(p);
-                      }}
+                      onClick={() => setActivePromptIdx(idx)}
                       className={`flex-1 px-2.5 py-2 text-xs font-semibold transition ${
                         activePromptIdx === idx
                           ? 'border-b-2 border-sky-400 bg-slate-800/50 text-white'
@@ -375,15 +375,15 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                 </div>
                 <div className="p-3 text-xs leading-relaxed text-slate-200">
                   {aiLoading ? (
-                    <span className="text-violet-300">✨ Gemini đang phân tích...</span>
+                    <span className="text-violet-300">✨ Gemini đang phân tích cả 3 mục...</span>
                   ) : aiText ? (
                     <div className="whitespace-pre-wrap">{aiText}</div>
                   ) : (
                     <button
-                      onClick={() => handleAskAi()}
+                      onClick={() => handleAskAiAll()}
                       className="flex items-center gap-1.5 font-semibold text-violet-400 hover:underline"
                     >
-                      <Sparkles className="h-3.5 w-3.5" /> Bấm để xem AI {customPrompts[activePromptIdx]?.label || 'Giải thích'}
+                      <Sparkles className="h-3.5 w-3.5" /> Bấm để AI phân tích (Giải thích / Ví dụ / Ngữ pháp)
                     </button>
                   )}
                 </div>
@@ -464,10 +464,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                 {customPrompts.map((p, idx) => (
                   <button
                     key={p.id}
-                    onClick={() => {
-                      setActivePromptIdx(idx);
-                      handleAskAi(p);
-                    }}
+                    onClick={() => setActivePromptIdx(idx)}
                     disabled={aiLoading}
                     className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                       activePromptIdx === idx
@@ -480,14 +477,14 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                 ))}
               </div>
               <button
-                onClick={() => handleAskAi()}
+                onClick={() => handleAskAiAll()}
                 disabled={aiLoading}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
                 {aiLoading
-                  ? 'Gemini đang phân tích...'
-                  : `${customPrompts[activePromptIdx]?.label || 'Giải thích'} "${activeWord}"`}
+                  ? 'Gemini đang phân tích cả 3 mục...'
+                  : `Phân tích AI cho "${activeWord}"`}
               </button>
               {aiText ? (
                 <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm leading-relaxed text-slate-200">

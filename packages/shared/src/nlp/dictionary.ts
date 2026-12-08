@@ -286,6 +286,74 @@ async function fetchEnglishDict(
   return null;
 }
 
+export async function explainAllTabsWithGemini(
+  word: string,
+  contextSentence: string,
+  lang: LanguageCode,
+  prompts: CustomAiPrompt[],
+  apiKey: string,
+  accessToken?: string
+): Promise<Record<string, string>> {
+  if (!prompts.length) return {};
+  const langName = lang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
+  const ctx = contextSentence?.trim() || word;
+  const sections = prompts.map((p, i) => {
+    const filled = p.template
+      .replace(/<WORD>/gi, `"${word}"`)
+      .replace(/<CONTEXT>/gi, `"${ctx}"`);
+    return `- Key "${i}" (${p.label}): ${filled}`;
+  });
+
+  const prompt = [
+    `Bạn là gia sư dạy ${langName} cho người Việt. Hãy trả lời TẤT CẢ các mục dưới đây trong CÙNG MỘT lần gọi.`,
+    `- Từ/cụm từ: "${word}"`,
+    contextSentence ? `- Câu ngữ cảnh: "${contextSentence}"` : '',
+    '',
+    'Các mục cần trả lời:',
+    ...sections,
+    '',
+    'YÊU CẦU ĐỊNH DẠNG:',
+    `- Chỉ trả về DUY NHẤT một JSON object hợp lệ với đúng các key: ${prompts.map((_, i) => `"${i}"`).join(', ')}.`,
+    '- Giá trị của mỗi key là chuỗi text tiếng Việt ngắn gọn, rõ ràng, dễ hiểu (dùng \\n để xuống dòng khi cần).',
+    '- Không thêm bất kỳ chữ hay markdown code fence nào bên ngoài JSON.',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+
+  const raw = await callGeminiPrompt(prompt, { apiKey, accessToken, jsonMode: true });
+  const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  const out: Record<string, string> = {};
+  if (parsed && typeof parsed === 'object') {
+    prompts.forEach((p, i) => {
+      const val = parsed![String(i)] ?? parsed![p.id] ?? parsed![p.label];
+      if (typeof val === 'string' && val.trim()) {
+        out[p.id] = val.trim();
+      } else if (Array.isArray(val)) {
+        out[p.id] = val.map((x) => String(x)).join('\n');
+      }
+    });
+  } else if (raw.trim()) {
+    out[prompts[0].id] = raw.trim();
+  }
+  return out;
+}
+
 export async function explainWithGemini(
   word: string,
   contextSentence: string,
