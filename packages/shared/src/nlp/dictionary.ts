@@ -82,7 +82,41 @@ export async function callGeminiPrompt(
 ): Promise<string> {
   const key = opts.apiKey?.trim();
   if (key) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+    // Auto-detect BYOK provider by key prefix (Cerebras / Groq / DeepSeek / Gemini)
+    if (key.startsWith('csk-') || key.startsWith('gsk_') || key.startsWith('sk-')) {
+      const endpoint = key.startsWith('csk-')
+        ? 'https://api.cerebras.ai/v1/chat/completions'
+        : key.startsWith('gsk_')
+          ? 'https://api.groq.com/openai/v1/chat/completions'
+          : 'https://api.deepseek.com/chat/completions';
+      const model = key.startsWith('csk-')
+        ? 'qwen-3-32b'
+        : key.startsWith('gsk_')
+          ? 'llama-3.3-70b-versatile'
+          : 'deepseek-chat';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: opts.jsonMode ? 0.2 : 0.4,
+          max_tokens: 1024,
+          ...(opts.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`AI API lỗi (${res.status}): ${errText.slice(0, 160)}`);
+      }
+      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      return data.choices?.[0]?.message?.content?.trim() || '';
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -90,6 +124,8 @@ export async function callGeminiPrompt(
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: opts.jsonMode ? 0.2 : 0.4,
+          maxOutputTokens: 1024,
+          thinkingConfig: { thinkingBudget: 0 },
           ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
         },
       }),

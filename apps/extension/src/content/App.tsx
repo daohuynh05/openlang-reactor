@@ -313,6 +313,16 @@ export const YouTubeReactorApp: React.FC = () => {
   const [aiCache, setAiCache] = useState<Record<string, string>>({});
   const [aiLoading, setAiLoading] = useState(false);
 
+  // Hydrate persistent 0ms AI cache from chrome.storage.local on mount
+  useEffect(() => {
+    chrome.storage.local.get('olr_ai_cache_v2', (res) => {
+      const saved = res?.olr_ai_cache_v2 as Record<string, string> | undefined;
+      if (saved && typeof saved === 'object') {
+        setAiCache((prev) => ({ ...saved, ...prev }));
+      }
+    });
+  }, []);
+
   const customPrompts = useMemo(() => parseAiPrompts(settings.aiPrompts), [settings.aiPrompts]);
   const [wordRanks, setWordRanks] = useState<Record<string, number>>({});
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
@@ -884,7 +894,12 @@ export const YouTubeReactorApp: React.FC = () => {
             for (const [pid, text] of Object.entries(res.explanations!)) {
               if (text) next[`${prefix}${pid}`] = text;
             }
-            return next;
+            // Persist latest 300 entries for 0ms instant lookup across video reloads
+            const keys = Object.keys(next);
+            const trimmed: Record<string, string> = {};
+            for (const k of keys.slice(-300)) trimmed[k] = next[k];
+            chrome.storage.local.set({ olr_ai_cache_v2: trimmed });
+            return trimmed;
           });
         }
       } finally {

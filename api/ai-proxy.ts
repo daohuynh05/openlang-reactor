@@ -1,9 +1,9 @@
 // Vercel Serverless Function: POST /api/ai-proxy
-// Securely proxies Gemini AI requests using server-side GEMINI_API_KEY (never exposed to browser/GitHub).
-// Security layers:
-// 1. Verifies Supabase JWT via Authorization: Bearer <token> (only logged-in users allowed)
-// 2. Per-user sliding-window rate limit (40 requests / 10 minutes)
-// 3. Prompt length & maxOutputTokens caps
+// Fast multi-provider AI router (all keys encrypted in Vercel Env, never exposed to browser/GitHub):
+// 1. CEREBRAS_API_KEY (qwen-3-32b, ~0.3s) if configured
+// 2. GROQ_API_KEY (llama-3.3-70b-versatile, ~0.45s) if configured
+// 3. GEMINI_API_KEY (gemini-2.5-flash-lite with thinkingBudget: 0, ~0.7-1.1s, fallback to gemini-2.5-flash)
+// Security layers: Supabase JWT verification + per-user rate limit (40 req / 10 min) + prompt length cap.
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://plxqbfgzaekviothmgrw.supabase.co';
 const SUPABASE_ANON_KEY =
@@ -40,6 +40,67 @@ async function verifySupabaseUser(accessToken: string): Promise<{ id: string; em
   } catch {
     return null;
   }
+}
+
+async function callOpenAiCompatible(
+  endpoint: string,
+  apiKey: string,
+  model: string,
+  prompt: string,
+  jsonMode: boolean
+): Promise<string> {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: jsonMode ? 0.2 : 0.4,
+      max_tokens: 1024,
+      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`${model} lỗi (${res.status}): ${errText.slice(0, 140)}`);
+  }
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return data.choices?.[0]?.message?.content?.trim() || '';
+}
+
+async function callGeminiFast(
+  apiKey: string,
+  model: string,
+  prompt: string,
+  jsonMode: boolean
+): Promise<string> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: jsonMode ? 0.2 : 0.4,
+        maxOutputTokens: 1024,
+        thinkingConfig: { thinkingBudget: 0 },
+        ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+      },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini ${model} lỗi (${res.status}): ${errText.slice(0, 160)}`);
+  }
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
 }
 
 interface ProxyReq {
@@ -80,9 +141,12 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const serverApiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!serverApiKey) {
-    return res.status(503).json({ error: 'Server chưa cấu hình GEMINI_API_KEY.' });
+  const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+
+  if (!cerebrasKey && !groqKey && !geminiKey) {
+    return res.status(503).json({ error: 'Server chưa cấu hình AI API Key.' });
   }
 
   const authHeader = String(req.headers.authorization || '');
@@ -90,14 +154,14 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
   const user = await verifySupabaseUser(token);
   if (!user) {
     return res.status(401).json({
-      error: 'Vui lòng đăng nhập tài khoản để sử dụng AI miễn phí (hoặc nhập Gemini API Key riêng trong Cài đặt).',
+      error: 'Vui lòng đăng nhập tài khoản để sử dụng AI miễn phí (hoặc nhập API Key riêng trong Cài đặt).',
     });
   }
 
   const rl = checkRateLimit(user.id);
   if (!rl.allowed) {
     return res.status(429).json({
-      error: 'Bạn đã vượt giới hạn 40 lượt AI / 10 phút. Vui lòng đợi vài phút hoặc nhập Gemini API Key riêng.',
+      error: 'Bạn đã vượt giới hạn 40 lượt AI / 10 phút. Vui lòng đợi vài phút hoặc nhập API Key riêng.',
     });
   }
 
@@ -108,36 +172,58 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
     return res.status(400).json({ error: 'Prompt không hợp lệ hoặc quá dài (tối đa 4500 ký tự).' });
   }
 
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(serverApiKey)}`;
-    const geminiRes = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: jsonMode ? 0.2 : 0.4,
-          maxOutputTokens: 1024,
-          ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-        },
-      }),
-    });
+  const errors: string[] = [];
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      return res.status(geminiRes.status).json({
-        error: `Gemini API lỗi (${geminiRes.status}): ${errText.slice(0, 180)}`,
-      });
+  // 1. Cerebras (fastest: ~0.3s, qwen-3-32b)
+  if (cerebrasKey) {
+    try {
+      const text = await callOpenAiCompatible(
+        'https://api.cerebras.ai/v1/chat/completions',
+        cerebrasKey,
+        'qwen-3-32b',
+        prompt,
+        jsonMode
+      );
+      if (text) return res.status(200).json({ text, provider: 'cerebras-qwen3', remaining: rl.remaining });
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
     }
-
-    const data = (await geminiRes.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-    return res.status(200).json({ text, remaining: rl.remaining });
-  } catch (err) {
-    return res.status(500).json({
-      error: err instanceof Error ? err.message : 'Lỗi kết nối Gemini API.',
-    });
   }
+
+  // 2. Groq (~0.45s, llama-3.3-70b-versatile)
+  if (groqKey) {
+    try {
+      const text = await callOpenAiCompatible(
+        'https://api.groq.com/openai/v1/chat/completions',
+        groqKey,
+        'llama-3.3-70b-versatile',
+        prompt,
+        jsonMode
+      );
+      if (text) return res.status(200).json({ text, provider: 'groq-llama70b', remaining: rl.remaining });
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // 3. Gemini 2.5 Flash-Lite with thinkingBudget: 0 (~0.7-1.1s, top Vietnamese quality)
+  if (geminiKey) {
+    try {
+      const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash-lite', prompt, jsonMode);
+      if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash-lite', remaining: rl.remaining });
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+      // Fallback to gemini-2.5-flash with thinkingBudget: 0
+      try {
+        const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash', prompt, jsonMode);
+        if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash', remaining: rl.remaining });
+      } catch (e2) {
+        errors.push(e2 instanceof Error ? e2.message : String(e2));
+      }
+    }
+  }
+
+  return res.status(502).json({
+    error: errors[0] || 'Không thể kết nối máy chủ AI lúc này.',
+  });
 }

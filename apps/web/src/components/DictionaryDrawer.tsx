@@ -38,8 +38,29 @@ const COLORS: Array<{ key: ColorTag; bg: string; label: string }> = [
   { key: 'blue', bg: 'bg-sky-500', label: 'Xanh dương' },
 ];
 
+const AI_CACHE_STORAGE_KEY = 'olr_ai_cache_v2';
+const MAX_AI_CACHE_ENTRIES = 300;
+
 const lookupCache = new Map<string, DictLookupResult>();
-const aiExplainCache = new Map<string, Record<string, string>>();
+const aiExplainCache = new Map<string, Record<string, string>>((() => {
+  try {
+    const raw = localStorage.getItem(AI_CACHE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<[string, Record<string, string>]>;
+    return Array.isArray(parsed) ? parsed.slice(-MAX_AI_CACHE_ENTRIES) : [];
+  } catch {
+    return [];
+  }
+})());
+
+function saveAiCacheToStorage() {
+  try {
+    const entries = Array.from(aiExplainCache.entries()).slice(-MAX_AI_CACHE_ENTRIES);
+    localStorage.setItem(AI_CACHE_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function getRankVisual(rank?: number | null): { pct: number; color: string; label: string } {
   if (!rank) return { pct: 0, color: '#64748b', label: '—' };
@@ -174,6 +195,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
         accessToken
       );
       aiExplainCache.set(cacheKey, res);
+      saveAiCacheToStorage();
       setAiResults(res);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Lỗi gọi Gemini API.');
