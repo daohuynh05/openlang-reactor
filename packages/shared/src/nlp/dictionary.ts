@@ -120,7 +120,7 @@ export async function callGeminiPrompt(
       const isGemini3 = model.startsWith('gemini-3');
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
       const generationConfig: Record<string, unknown> = {
-        maxOutputTokens: 1024,
+        maxOutputTokens: 640,
         ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
         ...(isGemini3
           ? { thinkingConfig: { thinkingLevel: 'minimal' } }
@@ -146,7 +146,8 @@ export async function callGeminiPrompt(
 
     try {
       return await callGeminiModel('gemini-3.5-flash-lite');
-    } catch {
+    } catch (err) {
+      console.warn('[OpenLang][AI] gemini-3.5-flash-lite failed, falling back to 2.5-flash-lite:', err);
       return await callGeminiModel('gemini-2.5-flash-lite');
     }
   }
@@ -359,9 +360,9 @@ export async function explainAllTabsWithGemini(
     'Các mục cần trả lời:',
     ...sections,
     '',
-    'YÊU CẦU ĐỊNH DẠNG:',
+    'YÊU CẦU ĐỊNH DẠNG (TRẢ LỜI THẬT NGẮN GỌN, SÚC TÍCH ĐỂ TỐI ƯU TỐC ĐỘ):',
     `- Chỉ trả về DUY NHẤT một JSON object hợp lệ với đúng các key: ${prompts.map((_, i) => `"${i}"`).join(', ')}.`,
-    '- Giá trị của mỗi key là chuỗi text tiếng Việt ngắn gọn, rõ ràng, dễ hiểu (dùng \\n để xuống dòng khi cần).',
+    '- Mỗi key tối đa 2-4 dòng tiếng Việt thật ngắn gọn, đi thẳng vào trọng tâm (dùng \\n để xuống dòng).',
     '- Không thêm bất kỳ chữ hay markdown code fence nào bên ngoài JSON.',
   ]
     .filter((line) => line !== undefined)

@@ -84,9 +84,9 @@ export interface SupabaseConfig {
 export type SubtitleThemePreset = 'cinema' | 'netflix' | 'contrast' | 'light';
 
 export const DEFAULT_AI_PROMPTS = [
-  'Giải thích: Vui lòng giải thích cách sử dụng từ <WORD> trong câu này: <CONTEXT>',
-  'Ví dụ: Vui lòng đưa ra tối đa 5 câu ví dụ sử dụng từ <WORD> được sử dụng trong câu này: <CONTEXT>. Viết mỗi ví dụ bằng cùng ngôn ngữ với từ, sau đó là bản dịch. Chỉ đưa ra các ví dụ riêng biệt.',
-  'Ngữ pháp: Vui lòng giải thích ngữ pháp của từ <WORD> trong câu này: <CONTEXT>',
+  'Giải thích: Giải thích thật ngắn gọn (2-3 câu) nghĩa và sắc thái của <WORD> trong câu: <CONTEXT>',
+  'Ví dụ: Cho 3 ví dụ ngắn gọn tự nhiên dùng <WORD> giống ngữ cảnh <CONTEXT>, mỗi câu kèm bản dịch tiếng Việt ngay dưới.',
+  'Ngữ pháp: Giải thích ngắn gọn (2-3 gạch đầu dòng) từ loại, dạng chia và cấu trúc đi kèm của <WORD> trong câu: <CONTEXT>',
 ].join('\n');
 
 export interface UserSettings {

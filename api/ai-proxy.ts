@@ -12,6 +12,8 @@ const SUPABASE_ANON_KEY =
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_REQUESTS_PER_WINDOW = 40;
 const userHits = new Map<string, number[]>();
+const verifiedTokenCache = new Map<string, { id: string; email?: string; exp: number }>();
+let preferredGeminiModel: 'gemini-3.5-flash-lite' | 'gemini-2.5-flash-lite' = 'gemini-3.5-flash-lite';
 
 function checkRateLimit(userId: string): { allowed: boolean; remaining: number } {
   const now = Date.now();
@@ -27,6 +29,10 @@ function checkRateLimit(userId: string): { allowed: boolean; remaining: number }
 
 async function verifySupabaseUser(accessToken: string): Promise<{ id: string; email?: string } | null> {
   if (!accessToken) return null;
+  const cached = verifiedTokenCache.get(accessToken);
+  if (cached && cached.exp > Date.now()) {
+    return { id: cached.id, email: cached.email };
+  }
   try {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
       headers: {
@@ -36,8 +42,11 @@ async function verifySupabaseUser(accessToken: string): Promise<{ id: string; em
     });
     if (!res.ok) return null;
     const user = (await res.json()) as { id?: string; email?: string };
-    return user?.id ? { id: user.id, email: user.email } : null;
-  } catch {
+    if (!user?.id) return null;
+    verifiedTokenCache.set(accessToken, { id: user.id, email: user.email, exp: Date.now() + 5 * 60 * 1000 });
+    return { id: user.id, email: user.email };
+  } catch (err) {
+    console.error('[OpenLang][ai-proxy] verifySupabaseUser failed:', err);
     return null;
   }
 }
@@ -176,6 +185,7 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
     return res.status(400).json({ error: 'Prompt không hợp lệ hoặc quá dài (tối đa 4500 ký tự).' });
   }
 
+  const startedAt = Date.now();
   const errors: string[] = [];
 
   // 1. Cerebras (fastest: ~0.3s, qwen-3-32b)
@@ -188,9 +198,18 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
         prompt,
         jsonMode
       );
-      if (text) return res.status(200).json({ text, provider: 'cerebras-qwen3', remaining: rl.remaining });
+      if (text) {
+        return res.status(200).json({
+          text,
+          provider: 'cerebras-qwen3',
+          elapsedMs: Date.now() - startedAt,
+          remaining: rl.remaining,
+        });
+      }
     } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error('[OpenLang][ai-proxy] Cerebras failed:', msg);
+      errors.push(msg);
     }
   }
 
@@ -204,24 +223,44 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
         prompt,
         jsonMode
       );
-      if (text) return res.status(200).json({ text, provider: 'groq-llama70b', remaining: rl.remaining });
+      if (text) {
+        return res.status(200).json({
+          text,
+          provider: 'groq-llama70b',
+          elapsedMs: Date.now() - startedAt,
+          remaining: rl.remaining,
+        });
+      }
     } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error('[OpenLang][ai-proxy] Groq failed:', msg);
+      errors.push(msg);
     }
   }
 
-  // 3. Gemini 3.5 Flash-Lite (minimal thinking, ultra-fast, top Vietnamese quality) -> fallback 2.5 Flash-Lite
+  // 3. Gemini (remembers fastest working model to avoid repeated failed roundtrips)
   if (geminiKey) {
-    try {
-      const text = await callGeminiFast(geminiKey, 'gemini-3.5-flash-lite', prompt, jsonMode);
-      if (text) return res.status(200).json({ text, provider: 'gemini-3.5-flash-lite', remaining: rl.remaining });
-    } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
+    const order: Array<'gemini-3.5-flash-lite' | 'gemini-2.5-flash-lite'> =
+      preferredGeminiModel === 'gemini-3.5-flash-lite'
+        ? ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
+        : ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'];
+
+    for (const model of order) {
       try {
-        const text = await callGeminiFast(geminiKey, 'gemini-2.5-flash-lite', prompt, jsonMode);
-        if (text) return res.status(200).json({ text, provider: 'gemini-2.5-flash-lite', remaining: rl.remaining });
-      } catch (e2) {
-        errors.push(e2 instanceof Error ? e2.message : String(e2));
+        const text = await callGeminiFast(geminiKey, model, prompt, jsonMode);
+        if (text) {
+          preferredGeminiModel = model;
+          return res.status(200).json({
+            text,
+            provider: model,
+            elapsedMs: Date.now() - startedAt,
+            remaining: rl.remaining,
+          });
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(`[OpenLang][ai-proxy] ${model} failed:`, msg);
+        errors.push(msg);
       }
     }
   }
