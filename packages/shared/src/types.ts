@@ -119,7 +119,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   transColor: '#e2e8f0',
   bgOpacity: 0.78,
   geminiApiKey: '',
-  supabaseUrl: '',
-  supabaseAnonKey: '',
-  webAppUrl: 'http://localhost:5173',
+  supabaseUrl: 'https://plxqbfgzaekviothmgrw.supabase.co',
+  supabaseAnonKey: 'sb_publishable_z2u0qN2Av48O_FSQlYZmew_l6c2M2gI',
+  webAppUrl: 'https://openlang-reactor.vercel.app',
 };

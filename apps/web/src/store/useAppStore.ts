@@ -71,8 +71,8 @@ function computeStudyStats(activity: Record<string, number>): StudyStats {
 }
 
 function loadLocalSettings(): UserSettings {
-  const envUrl = import.meta.env.VITE_SUPABASE_URL || '';
-  const envAnon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+  const envUrl = import.meta.env.VITE_SUPABASE_URL || DEFAULT_SETTINGS.supabaseUrl;
+  const envAnon = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SETTINGS.supabaseAnonKey;
   try {
     const raw = localStorage.getItem(LS_SETTINGS_KEY);
     if (!raw) {
@@ -81,9 +81,9 @@ function loadLocalSettings(): UserSettings {
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
     return {
       ...DEFAULT_SETTINGS,
-      supabaseUrl: envUrl,
-      supabaseAnonKey: envAnon,
       ...parsed,
+      supabaseUrl: parsed.supabaseUrl || envUrl,
+      supabaseAnonKey: parsed.supabaseAnonKey || envAnon,
     };
   } catch {
     return { ...DEFAULT_SETTINGS, supabaseUrl: envUrl, supabaseAnonKey: envAnon };

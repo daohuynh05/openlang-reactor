@@ -63,7 +63,15 @@ const chromeStorageAdapter = {
 
 async function getSettings(): Promise<UserSettings> {
   const res = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...(res[STORAGE_KEYS.SETTINGS] as Partial<UserSettings> | undefined) };
+  const stored = (res[STORAGE_KEYS.SETTINGS] as Partial<UserSettings> | undefined) ?? {};
+  const merged = { ...DEFAULT_SETTINGS, ...stored };
+  // Auto-migrate legacy localhost / empty Supabase defaults
+  if (!merged.webAppUrl || merged.webAppUrl.includes('localhost:5173')) {
+    merged.webAppUrl = DEFAULT_SETTINGS.webAppUrl;
+  }
+  if (!merged.supabaseUrl) merged.supabaseUrl = DEFAULT_SETTINGS.supabaseUrl;
+  if (!merged.supabaseAnonKey) merged.supabaseAnonKey = DEFAULT_SETTINGS.supabaseAnonKey;
+  return merged;
 }
 
 async function getLocalItems(): Promise<SavedItem[]> {
