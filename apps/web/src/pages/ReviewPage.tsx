@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   buildYouTubeTimestampUrl,
+  calculateNextReview,
   isDueForReview,
   speakText,
   type LanguageCode,
@@ -20,6 +21,14 @@ interface ReviewPageProps {
 }
 
 type DrillMode = 'flashcard' | 'cloze';
+
+function formatIntervalLabel(item: SavedItem, rating: ReviewRating): string {
+  if (rating === 'again') return '10 phút';
+  const { srs_interval: days } = calculateNextReview(item, rating);
+  if (days < 30) return `${days} ngày`;
+  const months = Math.round((days / 30) * 10) / 10;
+  return `${months} tháng`;
+}
 
 function maskTargetInSentence(sentence: string, target: string): string {
   if (!sentence || !target) return sentence;
@@ -283,25 +292,25 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
                 onClick={() => handleRate('again')}
                 className="rounded-2xl border border-rose-500/40 bg-rose-500/15 py-3 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
               >
-                Quên<br /><span className="font-normal opacity-75">10 phút</span>
+                Quên<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'again')}</span>
               </button>
               <button
                 onClick={() => handleRate('hard')}
                 className="rounded-2xl border border-amber-500/40 bg-amber-500/15 py-3 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
               >
-                Khó<br /><span className="font-normal opacity-75">Ngắn hơn</span>
+                Khó<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'hard')}</span>
               </button>
               <button
                 onClick={() => handleRate('good')}
                 className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-3 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
               >
-                Tốt<br /><span className="font-normal opacity-75">Chuẩn SM-2</span>
+                Nhớ<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'good')}</span>
               </button>
               <button
                 onClick={() => handleRate('easy')}
                 className="rounded-2xl border border-sky-500/40 bg-sky-500/15 py-3 text-xs font-bold text-sky-300 hover:bg-sky-500/25"
               >
-                Dễ<br /><span className="font-normal opacity-75">Dài hơn</span>
+                Rất dễ<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'easy')}</span>
               </button>
             </div>
           )}
