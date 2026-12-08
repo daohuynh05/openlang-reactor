@@ -339,6 +339,7 @@ export const YouTubeReactorApp: React.FC = () => {
   const autoTriggeredCcRef = useRef<string>('');
   const requestedRankLemmasRef = useRef<Set<string>>(new Set());
   const requestedTransIdsRef = useRef<Set<number>>(new Set());
+  const activeVideoIdRef = useRef<string>('');
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -596,6 +597,7 @@ export const YouTubeReactorApp: React.FC = () => {
       }));
 
       requestedTransIdsRef.current.clear();
+      activeVideoIdRef.current = currentVideoId;
       setCues(initialMerged);
       setSubStatus(initialMerged.length > 0 ? 'ready' : 'need_cc');
       setActiveCueIdx(-1);
@@ -618,11 +620,12 @@ export const YouTubeReactorApp: React.FC = () => {
     }
   }, [isWatchPage, liveSubPayload, videoInfo, enabled]);
 
-  // Exact 1-to-1 cue-aligned batch translation (active cue + next 14 cues pre-translated smoothly)
+  // Exact 1-to-1 cue-aligned batch translation (active cue + next 19 cues pre-translated smoothly)
+  // IMPORTANT: Never cancel in-flight batches when activeCueIdx advances; only ignore if videoId changed!
   useEffect(() => {
     if (!settings.showTranslation || cues.length === 0) return;
     const startIdx = Math.max(0, activeCueIdx);
-    const windowCues = cues.slice(startIdx, startIdx + 15);
+    const windowCues = cues.slice(startIdx, startIdx + 20);
     const batch = windowCues
       .filter((c) => !c.translation && !requestedTransIdsRef.current.has(c.id))
       .map((c) => {
@@ -632,8 +635,8 @@ export const YouTubeReactorApp: React.FC = () => {
 
     if (batch.length === 0) return;
 
-    let cancelled = false;
-    sendRuntimeMessage<{ ok: boolean; translations?: Record<number, string> }>({
+    const batchVideoId = activeVideoIdRef.current;
+    sendRuntimeMessage<{ ok: boolean; translations?: Record<number, string>; error?: string }>({
       type: 'BATCH_TRANSLATE',
       payload: {
         items: batch,
@@ -643,21 +646,25 @@ export const YouTubeReactorApp: React.FC = () => {
       },
     })
       .then((res) => {
-        if (cancelled || !res?.ok || !res.translations) return;
+        if (activeVideoIdRef.current !== batchVideoId) return;
+        if (!res?.ok || !res.translations) {
+          console.error('[OpenLang][SubTranslate] BATCH_TRANSLATE failed:', res?.error);
+          for (const b of batch) requestedTransIdsRef.current.delete(b.id);
+          return;
+        }
         const map = res.translations;
+        for (const b of batch) {
+          if (!map[b.id]) requestedTransIdsRef.current.delete(b.id);
+        }
         setCues((prev) =>
           prev.map((c) => (map[c.id] && !c.translation ? { ...c, translation: map[c.id] } : c))
         );
       })
-      .catch(() => {
-        // Allow retry on transient error
+      .catch((err) => {
+        console.error('[OpenLang][SubTranslate] Runtime error:', err);
         for (const b of batch) requestedTransIdsRef.current.delete(b.id);
       });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCueIdx, cues, activeLang, settings.showTranslation, settings.nativeLang]);
+  }, [activeCueIdx, cues, activeLang, settings.showTranslation, settings.nativeLang, videoInfo?.title]);
 
   const savedWordMap = useMemo(() => {
     const map = new Map<string, SavedItem>();

@@ -117,14 +117,10 @@ export async function callGeminiPrompt(
     }
 
     const callGeminiModel = async (model: string) => {
-      const isGemini3 = model.startsWith('gemini-3');
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
       const generationConfig: Record<string, unknown> = {
         maxOutputTokens: 640,
         ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
-        ...(isGemini3
-          ? { thinkingConfig: { thinkingLevel: 'minimal' } }
-          : { temperature: opts.jsonMode ? 0.2 : 0.4, thinkingConfig: { thinkingBudget: 0 } }),
       };
       const res = await fetch(url, {
         method: 'POST',
@@ -147,8 +143,8 @@ export async function callGeminiPrompt(
     try {
       return await callGeminiModel('gemini-3.5-flash-lite');
     } catch (err) {
-      console.warn('[OpenLang][AI] gemini-3.5-flash-lite failed, falling back to 2.5-flash-lite:', err);
-      return await callGeminiModel('gemini-2.5-flash-lite');
+      console.warn('[OpenLang][AI] gemini-3.5-flash-lite failed, falling back to 3.1-flash-lite:', err);
+      return await callGeminiModel('gemini-3.1-flash-lite');
     }
   }
 

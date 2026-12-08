@@ -13,7 +13,7 @@ const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_REQUESTS_PER_WINDOW = 40;
 const userHits = new Map<string, number[]>();
 const verifiedTokenCache = new Map<string, { id: string; email?: string; exp: number }>();
-let preferredGeminiModel: 'gemini-3.5-flash-lite' | 'gemini-2.5-flash-lite' = 'gemini-3.5-flash-lite';
+let preferredGeminiModel: 'gemini-3.5-flash-lite' | 'gemini-3.1-flash-lite' = 'gemini-3.5-flash-lite';
 
 function checkRateLimit(userId: string): { allowed: boolean; remaining: number } {
   const now = Date.now();
@@ -89,13 +89,9 @@ async function callGeminiFast(
   jsonMode: boolean
 ): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const isGemini3 = model.startsWith('gemini-3');
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 1024,
+    maxOutputTokens: 640,
     ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-    ...(isGemini3
-      ? { thinkingConfig: { thinkingLevel: 'minimal' } }
-      : { temperature: jsonMode ? 0.2 : 0.4, thinkingConfig: { thinkingBudget: 0 } }),
   };
 
   const res = await fetch(url, {
@@ -240,10 +236,10 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
 
   // 3. Gemini (remembers fastest working model to avoid repeated failed roundtrips)
   if (geminiKey) {
-    const order: Array<'gemini-3.5-flash-lite' | 'gemini-2.5-flash-lite'> =
+    const order: Array<'gemini-3.5-flash-lite' | 'gemini-3.1-flash-lite'> =
       preferredGeminiModel === 'gemini-3.5-flash-lite'
-        ? ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']
-        : ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'];
+        ? ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+        : ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
 
     for (const model of order) {
       try {
