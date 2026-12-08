@@ -102,6 +102,9 @@ export class SupabaseCloudSync {
   async signUp(email: string, password: string): Promise<User | null> {
     const { data, error } = await this.client.auth.signUp({ email, password });
     if (error) throw new Error(error.message);
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('Email này đã được đăng ký rồi! Hãy bấm nút "Đăng nhập & Đồng bộ".');
+    }
     return data.user ?? null;
   }
 
