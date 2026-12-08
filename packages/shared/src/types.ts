@@ -45,6 +45,7 @@ export interface WordToken {
   lemma: string;
   isWord: boolean;
   pinyin?: string;
+  tone?: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface DictDefinition {

@@ -14,6 +14,16 @@ export function getPinyin(text: string): string {
   }
 }
 
+export function getPinyinTone(pinyinStr?: string): 1 | 2 | 3 | 4 | 5 {
+  if (!pinyinStr) return 5;
+  const firstSyllable = pinyinStr.trim().split(/\s+/)[0] || '';
+  if (/[āōēīūǖ]/.test(firstSyllable)) return 1;
+  if (/[áóéíúǘ]/.test(firstSyllable)) return 2;
+  if (/[ǎǒěǐǔǚ]/.test(firstSyllable)) return 3;
+  if (/[àòèìùǜ]/.test(firstSyllable)) return 4;
+  return 5;
+}
+
 export function tokenizeText(text: string, lang: LanguageCode): WordToken[] {
   if (!text) return [];
 
@@ -23,11 +33,13 @@ export function tokenizeText(text: string, lang: LanguageCode): WordToken[] {
       const tokens: WordToken[] = [];
       for (const seg of segmenter.segment(text)) {
         const isZhWord = Boolean(seg.isWordLike && ZH_CHAR_REGEX.test(seg.segment));
+        const py = isZhWord ? getPinyin(seg.segment) : undefined;
         tokens.push({
           text: seg.segment,
           lemma: isZhWord ? seg.segment : '',
           isWord: isZhWord,
-          pinyin: isZhWord ? getPinyin(seg.segment) : undefined,
+          pinyin: py,
+          tone: isZhWord ? getPinyinTone(py) : undefined,
         });
       }
       return tokens;
@@ -35,11 +47,13 @@ export function tokenizeText(text: string, lang: LanguageCode): WordToken[] {
     // Fallback char-by-char if Intl.Segmenter unavailable
     return Array.from(text).map((ch) => {
       const isZh = ZH_CHAR_REGEX.test(ch);
+      const py = isZh ? getPinyin(ch) : undefined;
       return {
         text: ch,
         lemma: isZh ? ch : '',
         isWord: isZh,
-        pinyin: isZh ? getPinyin(ch) : undefined,
+        pinyin: py,
+        tone: isZh ? getPinyinTone(py) : undefined,
       };
     });
   }

@@ -1,13 +1,26 @@
 import React, { useMemo, useState } from 'react';
 import { isDueForReview, type LanguageCode, type SavedItem } from '@openlang/shared';
-import { BookMarked, Brain, Cloud, Flame, Languages, PanelRightOpen, Settings, Volume2 } from 'lucide-react';
+import {
+  BookMarked,
+  BookOpenText,
+  Brain,
+  Cloud,
+  Flame,
+  Languages,
+  PanelRightOpen,
+  Settings,
+  Volume2,
+  Youtube,
+} from 'lucide-react';
 import { DictionaryDrawer } from './components/DictionaryDrawer';
+import { ReaderPage } from './pages/ReaderPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { SavedItemsPage } from './pages/SavedItemsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { WatchPage } from './pages/WatchPage';
 import { useAppStore } from './store/useAppStore';
 
-type MainRoute = 'saved' | 'review' | 'settings';
+type MainRoute = 'saved' | 'watch' | 'reader' | 'review' | 'settings';
 
 export const App: React.FC = () => {
   const store = useAppStore();
@@ -81,6 +94,26 @@ export const App: React.FC = () => {
               <BookMarked className="h-4 w-4" /> Saved Items
             </button>
             <button
+              onClick={() => setRoute('watch')}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                route === 'watch'
+                  ? 'bg-violet-600/20 text-violet-300 ring-1 ring-violet-500/40'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Youtube className="h-4 w-4" /> Xem YouTube
+            </button>
+            <button
+              onClick={() => setRoute('reader')}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                route === 'reader'
+                  ? 'bg-violet-600/20 text-violet-300 ring-1 ring-violet-500/40'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <BookOpenText className="h-4 w-4" /> Đọc văn bản
+            </button>
+            <button
               onClick={() => setRoute('review')}
               className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                 route === 'review'
@@ -89,7 +122,7 @@ export const App: React.FC = () => {
               }`}
             >
               <span className="flex items-center gap-3">
-                <Brain className="h-4 w-4" /> Ôn tập SRS
+                <Brain className="h-4 w-4" /> Ôn tập & Luyện nói
               </span>
               {dueCount > 0 && (
                 <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] text-white">
@@ -148,9 +181,13 @@ export const App: React.FC = () => {
           <div className="hidden text-sm font-semibold text-slate-300 md:block">
             {route === 'saved'
               ? 'Saved Items & Từ vựng'
-              : route === 'review'
-                ? 'Flashcard Spaced Repetition (SM-2)'
-                : 'Cài đặt, Export Anki & Cloud Sync'}
+              : route === 'watch'
+                ? 'Xem YouTube Song Ngữ'
+                : route === 'reader'
+                  ? 'Đọc văn bản & Tô màu thanh điệu'
+                  : route === 'review'
+                    ? 'Ôn tập Flashcard, Shadowing & AI Chat'
+                    : 'Cài đặt, Export Anki & Cloud Sync'}
           </div>
 
           {/* Right Utility Controls (Streak + 1x speed + Dictionary drawer toggle) */}
@@ -197,10 +234,29 @@ export const App: React.FC = () => {
               onQuickSave={store.upsertItem}
             />
           )}
+          {route === 'watch' && (
+            <WatchPage
+              studyLang={store.settings.studyLang}
+              ttsRate={store.settings.ttsRate}
+              geminiApiKey={store.settings.geminiApiKey}
+              items={store.items}
+              onSelectWord={(item, query) => handleSelectItem(item, query)}
+              onSavePhrase={store.upsertItem}
+            />
+          )}
+          {route === 'reader' && (
+            <ReaderPage
+              studyLang={store.settings.studyLang}
+              ttsRate={store.settings.ttsRate}
+              items={store.items}
+              onSelectWord={(item, query) => handleSelectItem(item, query)}
+            />
+          )}
           {route === 'review' && (
             <ReviewPage
               studyLang={store.settings.studyLang}
               ttsRate={store.settings.ttsRate}
+              geminiApiKey={store.settings.geminiApiKey}
               items={store.items}
               studyStats={store.studyStats}
               onRate={store.rateItemSrs}
@@ -242,31 +298,47 @@ export const App: React.FC = () => {
       </div>
 
       {/* Mobile Bottom Navigation Bar (iOS Home Indicator safe-area aware) */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-slate-800 bg-slate-900/95 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-slate-800 bg-slate-900/95 px-1 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
         <button
           onClick={() => setRoute('saved')}
-          className={`flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-semibold ${
             route === 'saved' ? 'text-violet-400' : 'text-slate-400'
           }`}
         >
           <BookMarked className="h-5 w-5" /> Saved
         </button>
         <button
+          onClick={() => setRoute('watch')}
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-semibold ${
+            route === 'watch' ? 'text-violet-400' : 'text-slate-400'
+          }`}
+        >
+          <Youtube className="h-5 w-5" /> YouTube
+        </button>
+        <button
+          onClick={() => setRoute('reader')}
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-semibold ${
+            route === 'reader' ? 'text-violet-400' : 'text-slate-400'
+          }`}
+        >
+          <BookOpenText className="h-5 w-5" /> Đọc
+        </button>
+        <button
           onClick={() => setRoute('review')}
-          className={`relative flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-semibold ${
+          className={`relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-semibold ${
             route === 'review' ? 'text-violet-400' : 'text-slate-400'
           }`}
         >
           <Brain className="h-5 w-5" /> Ôn tập
           {dueCount > 0 && (
-            <span className="absolute right-2 top-0 rounded-full bg-violet-600 px-1.5 text-[10px] text-white">
+            <span className="absolute right-0.5 top-0 rounded-full bg-violet-600 px-1.5 text-[9px] text-white">
               {dueCount}
             </span>
           )}
         </button>
         <button
           onClick={() => setRoute('settings')}
-          className={`flex flex-col items-center gap-0.5 rounded-xl px-4 py-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-semibold ${
             route === 'settings' ? 'text-violet-400' : 'text-slate-400'
           }`}
         >
