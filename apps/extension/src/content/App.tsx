@@ -613,10 +613,20 @@ export const YouTubeReactorApp: React.FC = () => {
         return;
       }
       setSubStatus('need_cc');
-      if (autoTriggeredCcRef.current !== videoInfo.videoId) {
-        autoTriggeredCcRef.current = videoInfo.videoId;
+      // Auto-trigger YouTube CC cleanly (retries briefly if preroll ad was showing on load)
+      let attempts = 0;
+      const tryTrigger = () => {
+        if (attempts >= 5) return;
+        const player = document.getElementById('movie_player');
+        if (player?.classList.contains('ad-showing') || player?.classList.contains('ad-interrupting')) {
+          return;
+        }
+        attempts += 1;
         window.postMessage({ source: 'OPENLANG_CONTENT', type: 'TRIGGER_YT_CC' }, '*');
-      }
+      };
+      tryTrigger();
+      const retryTimer = window.setInterval(tryTrigger, 1800);
+      return () => window.clearInterval(retryTimer);
     }
   }, [isWatchPage, liveSubPayload, videoInfo, enabled]);
 
@@ -625,7 +635,7 @@ export const YouTubeReactorApp: React.FC = () => {
   useEffect(() => {
     if (!settings.showTranslation || cues.length === 0) return;
     const startIdx = Math.max(0, activeCueIdx);
-    const windowCues = cues.slice(startIdx, startIdx + 20);
+    const windowCues = cues.slice(startIdx, startIdx + 12);
     const batch = windowCues
       .filter((c) => !c.translation && !requestedTransIdsRef.current.has(c.id))
       .map((c) => {

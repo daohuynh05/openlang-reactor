@@ -10,18 +10,20 @@ export const SHADOW_STYLES = `
   box-sizing: border-box;
 }
 
-/* In-player subtitle overlay (mounted inside #movie_player, safely above YouTube's scrubber bar) */
+/* In-player subtitle overlay (mounted inside #movie_player, safely bounded between top & YouTube's scrubber bar) */
 .olr-player-overlay {
   position: absolute;
+  top: 8px;
   left: 50%;
-  bottom: 72px;
+  bottom: 64px;
   transform: translateX(-50%);
   z-index: 60;
-  max-width: min(860px, 88%);
+  max-width: min(860px, 90%);
   width: max-content;
-  pointer-events: auto;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   user-select: text;
@@ -29,6 +31,8 @@ export const SHADOW_STYLES = `
 
 /* Unified cinema-grade bilingual subtitle box with customizable CSS vars */
 .olr-sub-card {
+  flex-shrink: 0;
+  pointer-events: auto;
   background: var(--olr-bg, rgba(10, 12, 16, 0.78));
   backdrop-filter: blur(var(--olr-blur, 8px));
   -webkit-backdrop-filter: blur(var(--olr-blur, 8px));
@@ -163,6 +167,7 @@ export const SHADOW_STYLES = `
 
 /* Sleek auto-hiding controls bar (only fades in when hovering subtitle area) */
 .olr-controls-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -248,11 +253,14 @@ export const SHADOW_STYLES = `
   color: #f8fafc;
 }
 
-/* Dictionary Popup floating right above the subtitle inside #movie_player */
+/* Dictionary Popup floating right above the subtitle inside #movie_player (auto-fits player height!) */
 .olr-dict-popup {
+  flex: 0 1 auto;
+  min-height: 0;
   width: 390px;
   max-width: 92vw;
-  max-height: min(460px, 60vh);
+  max-height: min(440px, 100%);
+  pointer-events: auto;
   background: rgba(20, 22, 28, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -270,7 +278,7 @@ export const SHADOW_STYLES = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(14, 16, 21, 0.85);
   font-size: 12px;
@@ -281,10 +289,10 @@ export const SHADOW_STYLES = `
 .olr-dict-popup-body {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
 }
 
 .olr-dict-popup-body > * {
@@ -370,10 +378,10 @@ export const SHADOW_STYLES = `
 }
 
 .olr-dict-word {
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
   color: #fde047;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 .olr-dict-phonetic {

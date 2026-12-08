@@ -56,7 +56,8 @@ async function callOpenAiCompatible(
   apiKey: string,
   model: string,
   prompt: string,
-  jsonMode: boolean
+  jsonMode: boolean,
+  extraBody?: Record<string, unknown>
 ): Promise<string> {
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -68,8 +69,9 @@ async function callOpenAiCompatible(
       model,
       messages: [{ role: 'user', content: prompt }],
       temperature: jsonMode ? 0.2 : 0.4,
-      max_tokens: 1024,
+      max_tokens: 2048,
       ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      ...(extraBody || {}),
     }),
   });
   if (!res.ok) {
@@ -209,28 +211,36 @@ export default async function handler(req: ProxyReq, res: ProxyRes) {
     }
   }
 
-  // 2. Groq (~0.45s, llama-3.3-70b-versatile)
+  // 2. Groq (~0.6s): openai/gpt-oss-120b (flagship quality, no 429) -> fallback gpt-oss-20b -> qwen3.8-27b
   if (groqKey) {
-    try {
-      const text = await callOpenAiCompatible(
-        'https://api.groq.com/openai/v1/chat/completions',
-        groqKey,
-        'llama-3.3-70b-versatile',
-        prompt,
-        jsonMode
-      );
-      if (text) {
-        return res.status(200).json({
-          text,
-          provider: 'groq-llama70b',
-          elapsedMs: Date.now() - startedAt,
-          remaining: rl.remaining,
-        });
+    const groqModels: Array<{ id: string; extra: Record<string, unknown> }> = [
+      { id: 'openai/gpt-oss-120b', extra: { reasoning_effort: 'low' } },
+      { id: 'openai/gpt-oss-20b', extra: { reasoning_effort: 'low' } },
+      { id: 'qwen/qwen3.8-27b', extra: { reasoning_effort: 'none' } },
+    ];
+    for (const gm of groqModels) {
+      try {
+        const text = await callOpenAiCompatible(
+          'https://api.groq.com/openai/v1/chat/completions',
+          groqKey,
+          gm.id,
+          prompt,
+          jsonMode,
+          gm.extra
+        );
+        if (text) {
+          return res.status(200).json({
+            text,
+            provider: `groq:${gm.id}`,
+            elapsedMs: Date.now() - startedAt,
+            remaining: rl.remaining,
+          });
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(`[OpenLang][ai-proxy] Groq ${gm.id} failed:`, msg);
+        errors.push(msg);
       }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.error('[OpenLang][ai-proxy] Groq failed:', msg);
-      errors.push(msg);
     }
   }
 

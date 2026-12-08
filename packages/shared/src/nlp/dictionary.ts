@@ -89,31 +89,45 @@ export async function callGeminiPrompt(
         : key.startsWith('gsk_')
           ? 'https://api.groq.com/openai/v1/chat/completions'
           : 'https://api.deepseek.com/chat/completions';
-      const model = key.startsWith('csk-')
-        ? 'qwen-3-32b'
+
+      const candidates: Array<{ model: string; extra?: Record<string, unknown> }> = key.startsWith('csk-')
+        ? [{ model: 'qwen-3-32b' }]
         : key.startsWith('gsk_')
-          ? 'llama-3.3-70b-versatile'
-          : 'deepseek-chat';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: prompt }],
-          temperature: opts.jsonMode ? 0.2 : 0.4,
-          max_tokens: 1024,
-          ...(opts.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`AI API lỗi (${res.status}): ${errText.slice(0, 160)}`);
+          ? [
+              { model: 'openai/gpt-oss-120b', extra: { reasoning_effort: 'low' } },
+              { model: 'openai/gpt-oss-20b', extra: { reasoning_effort: 'low' } },
+              { model: 'qwen/qwen3.8-27b', extra: { reasoning_effort: 'none' } },
+            ]
+          : [{ model: 'deepseek-chat' }];
+
+      let lastErr: Error | null = null;
+      for (const c of candidates) {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${key}`,
+          },
+          body: JSON.stringify({
+            model: c.model,
+            messages: [{ role: 'user', content: prompt }],
+            temperature: opts.jsonMode ? 0.2 : 0.4,
+            max_tokens: 2048,
+            ...(opts.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+            ...(c.extra || {}),
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const text = data.choices?.[0]?.message?.content?.trim() || '';
+          if (text) return text;
+        } else {
+          const errText = await res.text();
+          lastErr = new Error(`AI API lỗi (${res.status}): ${errText.slice(0, 160)}`);
+          console.warn(`[OpenLang][AI] ${c.model} failed:`, lastErr.message);
+        }
       }
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-      return data.choices?.[0]?.message?.content?.trim() || '';
+      throw lastErr || new Error('Không nhận được phản hồi từ AI API.');
     }
 
     const callGeminiModel = async (model: string) => {
@@ -186,10 +200,11 @@ export async function translateBatchWithGemini(
   const numbered = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
 
   const prompt = [
-    `Bạn là biên dịch viên phụ đề phim/YouTube chuyên nghiệp dịch từ ${srcName} sang ${tgtName}.`,
-    videoTitle ? `Chủ đề/tiêu đề video: "${videoTitle}"` : '',
-    `Hãy dịch ${texts.length} dòng phụ đề liên tiếp sau sang ${tgtName} sao cho tự nhiên, liền mạch ngữ cảnh, đúng thuật ngữ theo chủ đề video, xưng hô nhất quán.`,
-    `CHỈ trả về đúng 1 JSON object hợp lệ có dạng: {"translations": ["câu 1", "câu 2", ...]} chứa ĐÚNG ${texts.length} phần tử (không thêm markdown, không giải thích).`,
+    `Bạn là biên dịch viên phụ đề YouTube dịch từ ${srcName} sang ${tgtName}.`,
+    videoTitle ? `Tiêu đề video: "${videoTitle}"` : '',
+    `Dịch ĐỘC LẬP TỪNG DÒNG dưới đây sang ${tgtName}.`,
+    `QUY TẮC BẮT BUỘC: Mỗi số thứ tự (1..${texts.length}) CHỈ dịch ĐÚNG nội dung của dòng đó. TUYỆT ĐỐI KHÔNG gộp 2 dòng thành 1, KHÔNG đẩy nội dung dòng sau lên dòng trước.`,
+    `CHỈ trả về 1 JSON object có đúng các key "1" đến "${texts.length}": {"1": "bản dịch dòng 1", "2": "bản dịch dòng 2", ...}.`,
     numbered,
   ]
     .filter(Boolean)
@@ -202,23 +217,25 @@ export async function translateBatchWithGemini(
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
     const parsed = JSON.parse(cleaned) as unknown;
 
-    let arr: unknown[] | null = null;
-    if (Array.isArray(parsed)) {
-      arr = parsed;
-    } else if (parsed && typeof parsed === 'object') {
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const obj = parsed as Record<string, unknown>;
-      if (Array.isArray(obj.translations)) {
-        arr = obj.translations;
-      } else {
-        const firstArr = Object.values(obj).find((v) => Array.isArray(v));
-        if (Array.isArray(firstArr)) arr = firstArr;
+      // Check exact 1..N keyed object first (prevents line shifting!)
+      const mapped = texts.map((_, i) => {
+        const val = obj[String(i + 1)] ?? obj[String(i)];
+        return typeof val === 'string' ? val.trim() : '';
+      });
+      const filledCount = mapped.filter(Boolean).length;
+      if (filledCount === texts.length) {
+        return mapped;
       }
+      if (Array.isArray(obj.translations) && obj.translations.length === texts.length) {
+        return obj.translations.map((s) => String(s ?? '').trim());
+      }
+    } else if (Array.isArray(parsed) && parsed.length === texts.length) {
+      return parsed.map((s) => String(s ?? '').trim());
     }
 
-    if (arr && arr.length === texts.length) {
-      return arr.map((s) => String(s ?? '').trim());
-    }
-    console.warn('[OpenLang][translateBatchWithGemini] Length mismatch:', arr?.length, 'expected:', texts.length);
+    console.warn('[OpenLang][translateBatchWithGemini] Output did not match exact 1..N keys:', texts.length);
     return null;
   } catch (err) {
     console.error('[OpenLang][translateBatchWithGemini] Failed:', err);

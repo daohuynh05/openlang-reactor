@@ -317,12 +317,16 @@ window.addEventListener('message', (event) => {
     };
     handleFetchSubtitles(reqId, baseUrl, videoId, tlang);
   } else if (event.data.type === 'TRIGGER_YT_CC') {
+    const player = document.getElementById('movie_player');
+    if (player?.classList.contains('ad-showing') || player?.classList.contains('ad-interrupting')) {
+      return;
+    }
     const ccBtn = document.querySelector<HTMLButtonElement>('.ytp-subtitles-button');
-    if (ccBtn) {
+    if (ccBtn && ccBtn.style.display !== 'none') {
       const isPressed = ccBtn.getAttribute('aria-pressed') === 'true';
       ccBtn.click();
       if (isPressed) {
-        setTimeout(() => ccBtn.click(), 300);
+        setTimeout(() => ccBtn.click(), 350);
       }
     }
   }
