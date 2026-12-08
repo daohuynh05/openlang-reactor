@@ -1,7 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  buildYouTubeTimestampUrl,
-  calculateNextReview,
   callGeminiPrompt,
   isDueForReview,
   lemmatizeWord,
@@ -13,16 +11,16 @@ import {
 } from '@openlang/shared';
 import {
   CheckCircle2,
-  ExternalLink,
+  ChevronRight,
   Flame,
   Headphones,
   Layers,
   MessageSquare,
   Mic,
   MicOff,
-  RotateCcw,
   Send,
   Volume2,
+  X,
 } from 'lucide-react';
 import { getFrequencyList } from '../data/frequencyWords';
 import type { StudyStats } from '../store/useAppStore';
@@ -35,9 +33,10 @@ interface ReviewPageProps {
   items: SavedItem[];
   studyStats: StudyStats;
   onRate: (item: SavedItem, rating: ReviewRating) => Promise<void>;
+  onOpenFlashcards: () => void;
 }
 
-type DrillMode = 'flashcard' | 'cloze' | 'shadowing' | 'chat';
+type FullscreenMode = null | 'cloze' | 'shadowing' | 'chat';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -83,14 +82,6 @@ function scoreShadowing(target: string, spoken: string, lang: LanguageCode) {
   return { results, score };
 }
 
-function formatIntervalLabel(item: SavedItem, rating: ReviewRating): string {
-  if (rating === 'again') return '10 phút';
-  const { srs_interval: days } = calculateNextReview(item, rating);
-  if (days < 30) return `${days} ngày`;
-  const months = Math.round((days / 30) * 10) / 10;
-  return `${months} tháng`;
-}
-
 function maskTargetInSentence(sentence: string, target: string): string {
   if (!sentence || !target) return sentence;
   const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -106,9 +97,9 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
   items,
   studyStats,
   onRate,
+  onOpenFlashcards,
 }) => {
-  const [mode, setMode] = useState<DrillMode>('flashcard');
-  const [revealed, setRevealed] = useState(false);
+  const [activeMode, setActiveMode] = useState<FullscreenMode>(null);
   const [typedAnswer, setTypedAnswer] = useState('');
   const [clozeResult, setClozeResult] = useState<'idle' | 'correct' | 'wrong'>('idle');
 
@@ -169,7 +160,6 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
 
   const handleRate = async (rating: ReviewRating) => {
     if (!current) return;
-    setRevealed(false);
     setTypedAnswer('');
     setClozeResult('idle');
     setSpokenText('');
@@ -272,15 +262,304 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
     }
   };
 
-  const ytUrl = current ? buildYouTubeTimestampUrl(current.video_id, current.timestamp_sec) : '';
+  // Full-Screen Session Overlay for Cloze / Shadowing / AI Chat
+  if (activeMode !== null) {
+    const modeTitle =
+      activeMode === 'cloze'
+        ? '🎧 Nghe & Điền từ'
+        : activeMode === 'shadowing'
+          ? '🎙️ Luyện nói Shadowing'
+          : '💬 AI Chat ép dùng từ';
 
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-100 overscroll-contain">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900/90 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <button
+            onClick={() => setActiveMode(null)}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-200 active:scale-95 hover:border-slate-500"
+            aria-label="Thoát chế độ ôn tập"
+          >
+            <X className="h-4 w-4" /> Thoát
+          </button>
+          <div className="truncate text-sm font-bold text-white">{modeTitle}</div>
+          <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-xs font-semibold text-violet-300">
+            {activeMode === 'chat' ? `${usedLemmas.size}/${missionWords.length}` : `Còn ${dueQueue.length}`}
+          </span>
+        </header>
+
+        <main className="ios-scroll mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {activeMode === 'chat' ? (
+            <div className="flex flex-1 flex-col gap-3 rounded-3xl border border-slate-800 bg-slate-900/90 p-4 sm:p-5">
+              <div className="space-y-2 border-b border-slate-800 pb-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-violet-300">
+                  🎯 Nhiệm vụ: Đặt câu dùng các từ đang học sau
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {missionWords.length === 0 ? (
+                    <span className="text-xs text-slate-400">Chưa có từ nào — bạn vẫn có thể chat tự do!</span>
+                  ) : (
+                    missionWords.map((w) => {
+                      const done = usedLemmas.has(w.lemma);
+                      return (
+                        <span
+                          key={w.id}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                            done
+                              ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300 line-through'
+                              : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                          }`}
+                        >
+                          {done ? '✓ ' : ''}
+                          {w.text}
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="ios-scroll flex-1 space-y-2.5 overflow-y-auto py-1">
+                {chatMessages.length === 0 && (
+                  <div className="rounded-2xl bg-slate-950/70 p-4 text-xs leading-relaxed text-slate-400">
+                    Gõ 1 câu bất kỳ bằng <strong>{studyLang === 'zh' ? 'tiếng Trung' : 'tiếng Anh'}</strong> (lồng 1 từ mục tiêu ở trên) — AI sẽ trò chuyện tiếp và sửa ngữ pháp ngắn gọn!
+                  </div>
+                )}
+                {chatMessages.map((m, idx) => (
+                  <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div
+                      className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                        m.role === 'user'
+                          ? 'bg-violet-600 text-white'
+                          : 'border border-slate-800 bg-slate-950 text-slate-200'
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                ))}
+                {chatLoading && <div className="text-xs text-slate-400">AI đang phản hồi...</div>}
+              </div>
+
+              <form onSubmit={sendAiChat} className="flex gap-2 pt-2">
+                <input
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder={studyLang === 'zh' ? 'Nhập câu tiếng Trung...' : 'Write a sentence...'}
+                  className="min-h-[46px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white focus:border-violet-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={chatLoading}
+                  className="flex min-h-[46px] min-w-[48px] items-center justify-center rounded-xl bg-violet-600 px-4 text-white hover:bg-violet-500 disabled:opacity-50"
+                  aria-label="Gửi tin nhắn"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </form>
+            </div>
+          ) : !current ? (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 p-8 text-center">
+              <CheckCircle2 className="h-14 w-14 text-emerald-400" />
+              <h2 className="mt-4 text-xl font-bold text-white">Hoàn thành mục tiêu hôm nay!</h2>
+              <p className="mt-2 max-w-sm text-sm text-slate-400">
+                Không còn thẻ nào đến hạn ôn tập cho ngôn ngữ <strong>{studyLang.toUpperCase()}</strong>.
+              </p>
+              <button
+                onClick={() => setActiveMode(null)}
+                className="mt-6 min-h-[48px] rounded-2xl bg-violet-600 px-6 py-3 text-sm font-bold text-white hover:bg-violet-500"
+              >
+                Quay lại trang Ôn tập
+              </button>
+            </div>
+          ) : activeMode === 'shadowing' ? (
+            (() => {
+              const targetSentence = current.context_sentence || current.text;
+              const scored = spokenText ? scoreShadowing(targetSentence, spokenText, current.language_code) : null;
+              return (
+                <div className="flex flex-1 flex-col justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-300">
+                      Chấm điểm phát âm
+                    </span>
+                    <button
+                      onClick={() => speakText(targetSentence, current.language_code, ttsRate)}
+                      className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-violet-500"
+                    >
+                      <Volume2 className="h-4 w-4" /> Nghe mẫu
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-center">
+                    <p className="text-xl font-bold leading-relaxed text-white sm:text-2xl">
+                      {scored ? (
+                        <span className="flex flex-wrap justify-center gap-x-1.5 gap-y-1">
+                          {scored.results.map((r, i) => (
+                            <span key={i} className={r.ok ? 'text-emerald-400' : 'text-rose-400 underline'}>
+                              {r.text}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        targetSentence
+                      )}
+                    </p>
+                    <p className="text-sm text-slate-400">{current.context_translation || current.translation}</p>
+
+                    {scored && (
+                      <div className="mx-auto inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm">
+                        <span>Độ khớp phát âm:</span>
+                        <strong
+                          className={
+                            scored.score >= 80
+                              ? 'text-emerald-400'
+                              : scored.score >= 50
+                                ? 'text-amber-300'
+                                : 'text-rose-400'
+                          }
+                        >
+                          {scored.score}%
+                        </strong>
+                      </div>
+                    )}
+
+                    {spokenText && (
+                      <p className="text-xs text-slate-500">
+                        Máy nghe được: <span className="italic text-slate-300">“{spokenText}”</span>
+                      </p>
+                    )}
+
+                    {speechError && (
+                      <p className="rounded-xl bg-rose-500/10 p-2.5 text-xs text-rose-300">{speechError}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <button
+                      onClick={startShadowingMic}
+                      disabled={listening}
+                      className={`flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white transition ${
+                        listening ? 'animate-pulse bg-rose-600' : 'bg-violet-600 hover:bg-violet-500'
+                      }`}
+                    >
+                      {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                      {listening ? 'Đang nghe bạn đọc...' : 'Bấm để đọc theo câu trên'}
+                    </button>
+
+                    {scored && (
+                      <button
+                        onClick={() => handleRate(scored.score >= 75 ? 'good' : 'again')}
+                        className="min-h-[48px] w-full rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-3 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        Lưu kết quả & sang câu tiếp theo →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="flex flex-1 flex-col justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <span className="rounded-full bg-sky-500/20 px-3 py-1 text-xs font-semibold text-sky-300">
+                  PhrasePump
+                </span>
+                <button
+                  onClick={() =>
+                    speakText(current.context_sentence || current.text, current.language_code, ttsRate)
+                  }
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-violet-600 px-4 py-2 text-xs font-bold text-white hover:bg-violet-500"
+                >
+                  <Volume2 className="h-4 w-4" /> Nghe câu
+                </button>
+              </div>
+
+              <div className="space-y-3 text-center">
+                <p className="text-lg font-semibold leading-relaxed text-white sm:text-xl">
+                  {current.context_sentence && current.item_type === 'word'
+                    ? clozeResult === 'idle'
+                      ? maskTargetInSentence(current.context_sentence, current.text)
+                      : current.context_sentence
+                    : clozeResult === 'idle'
+                      ? 'Nghe phát âm và chọn từ/cụm từ đúng bên dưới'
+                      : current.text}
+                </p>
+                <p className="text-sm text-emerald-300">
+                  Gợi ý nghĩa: <strong>{current.translation || current.context_translation || '—'}</strong>
+                </p>
+              </div>
+
+              {clozeResult === 'idle' ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {clozeOptions.map((opt) => (
+                      <button
+                        key={opt}
+                        onClick={() => checkClozeAnswer(opt)}
+                        className="min-h-[48px] rounded-2xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-100 transition active:scale-95 hover:border-violet-500 hover:bg-violet-600/15"
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (typedAnswer.trim()) checkClozeAnswer(typedAnswer);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      value={typedAnswer}
+                      onChange={(e) => setTypedAnswer(e.target.value)}
+                      placeholder="Hoặc tự gõ đáp án tại đây..."
+                      className="min-h-[46px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-base text-white focus:border-violet-500 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[46px] rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-violet-500"
+                    >
+                      Kiểm tra
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div
+                    className={`rounded-2xl border p-4 text-center text-sm font-bold ${
+                      clozeResult === 'correct'
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                    }`}
+                  >
+                    {clozeResult === 'correct'
+                      ? `✓ Chính xác! "${current.text}" (${current.translation})`
+                      : `✕ Chưa đúng — Đáp án là: "${current.text}" (${current.translation})`}
+                  </div>
+
+                  <button
+                    onClick={() => handleRate(clozeResult === 'correct' ? 'good' : 'again')}
+                    className="min-h-[52px] w-full rounded-2xl bg-violet-600 py-3.5 text-sm font-bold text-white hover:bg-violet-500"
+                  >
+                    Câu tiếp theo →
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  // Review Hub Home Screen (Mode Picker -> launches Full-Screen!)
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 overflow-y-auto p-4 pb-24 md:py-6">
+    <div className="ios-scroll mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 overflow-y-auto p-4 md:py-6">
       {/* Streak + 7-Day Activity & Vocab Stats Card */}
       <div className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-2">
         <div className="flex items-center justify-between sm:flex-col sm:items-start sm:justify-center sm:gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
               <Flame className="h-5 w-5" />
             </div>
             <div>
@@ -324,420 +603,110 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
         </div>
       </div>
 
-      {/* Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap rounded-xl border border-slate-800 bg-slate-900 p-1">
+      {/* Mode Selection Hub */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+            Chọn chế độ luyện tập (Full màn hình)
+          </h2>
+          <span className="text-xs text-slate-400">
+            Đến hạn: <strong className="text-violet-300">{dueQueue.length}</strong>
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {/* Card 1: Dedicated Flashcard Page */}
           <button
-            onClick={() => {
-              setMode('flashcard');
-              setRevealed(false);
-              setClozeResult('idle');
-            }}
-            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-              mode === 'flashcard' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
+            onClick={onOpenFlashcards}
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-600/20 via-slate-900 to-slate-900 p-4 text-left shadow-lg transition active:scale-[0.98] hover:border-violet-400"
           >
-            <Layers className="h-3.5 w-3.5" /> Flashcard
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-600 text-white shadow-lg shadow-violet-600/30">
+                <Layers className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-bold text-white">Flashcard SRS</span>
+                  {dueQueue.length > 0 && (
+                    <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                      {dueQueue.length}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Lật thẻ nhớ sâu theo thuật toán SM-2
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-violet-300" />
           </button>
+
+          {/* Card 2: Cloze Listening */}
           <button
             onClick={() => {
-              setMode('cloze');
-              setRevealed(false);
-              setClozeResult('idle');
               setTypedAnswer('');
+              setClozeResult('idle');
+              setActiveMode('cloze');
             }}
-            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-              mode === 'cloze' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-left transition active:scale-[0.98] hover:border-sky-500/50"
           >
-            <Headphones className="h-3.5 w-3.5" /> Nghe & Điền
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-400">
+                <Headphones className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="text-base font-bold text-white">Nghe & Điền từ</div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Luyện nghe câu thoại & điền từ còn thiếu
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-sky-300" />
           </button>
+
+          {/* Card 3: Shadowing */}
           <button
             onClick={() => {
-              setMode('shadowing');
               setSpokenText('');
               setSpeechError('');
+              setActiveMode('shadowing');
             }}
-            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-              mode === 'shadowing' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-left transition active:scale-[0.98] hover:border-rose-500/50"
           >
-            <Mic className="h-3.5 w-3.5" /> Shadowing
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-400">
+                <Mic className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="text-base font-bold text-white">Luyện nói Shadowing</div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Đọc nhại theo mẫu & chấm % phát âm
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-rose-300" />
           </button>
+
+          {/* Card 4: AI Active-Use Chat */}
           <button
-            onClick={() => setMode('chat')}
-            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-              mode === 'chat' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
+            onClick={() => setActiveMode('chat')}
+            className="group flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-left transition active:scale-[0.98] hover:border-emerald-500/50"
           >
-            <MessageSquare className="h-3.5 w-3.5" /> AI Chat
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
+                <MessageSquare className="h-6 w-6" />
+              </div>
+              <div>
+                <div className="text-base font-bold text-white">AI Chat ép dùng từ</div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Hội thoại trực tiếp & sửa ngữ pháp cùng Gemini
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-emerald-300" />
           </button>
         </div>
-
-        <span className="text-xs text-slate-400">
-          Đến hạn: <strong className="text-violet-300">{dueQueue.length}</strong>
-        </span>
       </div>
-
-      {/* Mode 1: AI Active-Use Chat */}
-      {mode === 'chat' ? (
-        <div className="flex flex-1 flex-col gap-3 rounded-3xl border border-slate-800 bg-slate-900/90 p-4 sm:p-5">
-          <div className="space-y-2 border-b border-slate-800 pb-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-violet-300">
-              🎯 Nhiệm vụ: Hãy đặt câu dùng các từ đang học sau
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {missionWords.length === 0 ? (
-                <span className="text-xs text-slate-400">Chưa có từ nào — bạn vẫn có thể chat tự do để luyện phản xạ!</span>
-              ) : (
-                missionWords.map((w) => {
-                  const done = usedLemmas.has(w.lemma);
-                  return (
-                    <span
-                      key={w.id}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
-                        done
-                          ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300 line-through'
-                          : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                      }`}
-                    >
-                      {done ? '✓ ' : ''}
-                      {w.text}
-                    </span>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <div className="flex-1 space-y-2.5 overflow-y-auto py-1" style={{ minHeight: 220, maxHeight: 360 }}>
-            {chatMessages.length === 0 && (
-              <div className="rounded-2xl bg-slate-950/70 p-4 text-xs leading-relaxed text-slate-400">
-                Gõ 1 câu bất kỳ bằng <strong>{studyLang === 'zh' ? 'tiếng Trung' : 'tiếng Anh'}</strong> (cố gắng lồng 1 trong các từ mục tiêu ở trên) — AI sẽ trò chuyện tiếp và sửa lỗi ngữ pháp ngắn gọn bằng tiếng Việt!
-              </div>
-            )}
-            {chatMessages.map((m, idx) => (
-              <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div
-                  className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                    m.role === 'user'
-                      ? 'bg-violet-600 text-white'
-                      : 'border border-slate-800 bg-slate-950 text-slate-200'
-                  }`}
-                >
-                  {m.text}
-                </div>
-              </div>
-            ))}
-            {chatLoading && <div className="text-xs text-slate-400">AI đang phản hồi...</div>}
-          </div>
-
-          <form onSubmit={sendAiChat} className="flex gap-2">
-            <input
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={studyLang === 'zh' ? 'Nhập câu tiếng Trung...' : 'Write a sentence using your words...'}
-              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={chatLoading}
-              className="flex items-center gap-1 rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </div>
-      ) : !current ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 p-10 text-center">
-          <CheckCircle2 className="h-14 w-14 text-emerald-400" />
-          <h2 className="mt-4 text-xl font-bold text-white">Hoàn thành mục tiêu hôm nay!</h2>
-          <p className="mt-2 max-w-sm text-sm text-slate-400">
-            Không còn thẻ nào đến hạn ôn tập cho ngôn ngữ <strong>{studyLang.toUpperCase()}</strong>. Bạn vẫn có thể chuyển sang tab <strong>AI Chat</strong> để luyện đặt câu!
-          </p>
-        </div>
-      ) : mode === 'flashcard' ? (
-        <>
-          <div
-            onClick={() => !revealed && setRevealed(true)}
-            className="flex flex-1 flex-col justify-between rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl transition active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between">
-              <span className="rounded-full bg-violet-600/20 px-3 py-1 text-xs font-semibold text-violet-300">
-                {current.item_type === 'phrase' ? '★ Saved Phrase' : '📖 Saved Word'}
-              </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  speakText(current.text, current.language_code, ttsRate);
-                }}
-                className="rounded-full bg-violet-600 p-3 text-white shadow-lg shadow-violet-600/30 hover:bg-violet-500"
-                title="Nghe phát âm"
-              >
-                <Volume2 className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="my-6 space-y-3 text-center">
-              {current.screenshot_url && (
-                <img
-                  src={current.screenshot_url}
-                  alt="Context"
-                  className="mx-auto max-h-44 rounded-2xl border border-slate-800 object-cover"
-                />
-              )}
-              <div className="text-2xl font-bold text-white sm:text-3xl">{current.text}</div>
-              {current.phonetic && <div className="text-sm text-violet-300">{current.phonetic}</div>}
-              {current.context_sentence && current.item_type === 'word' && (
-                <p className="rounded-xl bg-slate-950/70 p-3 text-sm text-slate-300">
-                  “{current.context_sentence}”
-                </p>
-              )}
-            </div>
-
-            {revealed ? (
-              <div className="space-y-2 border-t border-slate-800 pt-4 text-center">
-                <div className="text-xl font-bold text-emerald-300">
-                  {current.translation || 'Chưa có bản dịch'}
-                </div>
-                {current.context_translation && (
-                  <p className="text-sm text-slate-300">{current.context_translation}</p>
-                )}
-                {current.notes && <p className="text-xs italic text-slate-400">Ghi chú: {current.notes}</p>}
-                {ytUrl && (
-                  <a
-                    href={ytUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 pt-1 text-xs text-violet-400 hover:underline"
-                  >
-                    Xem lại đoạn video YouTube <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center gap-1.5 border-t border-slate-800/80 pt-4 text-xs font-medium text-slate-500">
-                <RotateCcw className="h-3.5 w-3.5" /> Chạm vào thẻ để xem nghĩa tiếng Việt
-              </div>
-            )}
-          </div>
-
-          {!revealed ? (
-            <button
-              onClick={() => {
-                speakText(current.text, current.language_code, ttsRate);
-                setRevealed(true);
-              }}
-              className="w-full rounded-2xl bg-violet-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500"
-            >
-              Hiện đáp án
-            </button>
-          ) : (
-            <div className="grid grid-cols-4 gap-2">
-              <button
-                onClick={() => handleRate('again')}
-                className="rounded-2xl border border-rose-500/40 bg-rose-500/15 py-3 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
-              >
-                Quên<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'again')}</span>
-              </button>
-              <button
-                onClick={() => handleRate('hard')}
-                className="rounded-2xl border border-amber-500/40 bg-amber-500/15 py-3 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
-              >
-                Khó<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'hard')}</span>
-              </button>
-              <button
-                onClick={() => handleRate('good')}
-                className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-3 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-              >
-                Nhớ<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'good')}</span>
-              </button>
-              <button
-                onClick={() => handleRate('easy')}
-                className="rounded-2xl border border-sky-500/40 bg-sky-500/15 py-3 text-xs font-bold text-sky-300 hover:bg-sky-500/25"
-              >
-                Rất dễ<br /><span className="font-normal opacity-80">{formatIntervalLabel(current, 'easy')}</span>
-              </button>
-            </div>
-          )}
-        </>
-      ) : mode === 'shadowing' ? (
-        (() => {
-          const targetSentence = current.context_sentence || current.text;
-          const scored = spokenText ? scoreShadowing(targetSentence, spokenText, current.language_code) : null;
-          return (
-            <div className="flex flex-1 flex-col justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-300">
-                  🎙️ Shadowing — Chấm điểm phát âm
-                </span>
-                <button
-                  onClick={() => speakText(targetSentence, current.language_code, ttsRate)}
-                  className="flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-violet-500"
-                >
-                  <Volume2 className="h-4 w-4" /> Nghe mẫu
-                </button>
-              </div>
-
-              <div className="space-y-3 text-center">
-                <p className="text-xl font-bold leading-relaxed text-white sm:text-2xl">
-                  {scored ? (
-                    <span className="flex flex-wrap justify-center gap-x-1.5 gap-y-1">
-                      {scored.results.map((r, i) => (
-                        <span key={i} className={r.ok ? 'text-emerald-400' : 'text-rose-400 underline'}>
-                          {r.text}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    targetSentence
-                  )}
-                </p>
-                <p className="text-sm text-slate-400">{current.context_translation || current.translation}</p>
-
-                {scored && (
-                  <div className="mx-auto inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm">
-                    <span>Độ khớp phát âm:</span>
-                    <strong
-                      className={
-                        scored.score >= 80
-                          ? 'text-emerald-400'
-                          : scored.score >= 50
-                            ? 'text-amber-300'
-                            : 'text-rose-400'
-                      }
-                    >
-                      {scored.score}%
-                    </strong>
-                  </div>
-                )}
-
-                {spokenText && (
-                  <p className="text-xs text-slate-500">
-                    Máy nghe được: <span className="italic text-slate-300">“{spokenText}”</span>
-                  </p>
-                )}
-
-                {speechError && (
-                  <p className="rounded-xl bg-rose-500/10 p-2.5 text-xs text-rose-300">{speechError}</p>
-                )}
-              </div>
-
-              <div className="space-y-2.5">
-                <button
-                  onClick={startShadowingMic}
-                  disabled={listening}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white transition ${
-                    listening ? 'animate-pulse bg-rose-600' : 'bg-violet-600 hover:bg-violet-500'
-                  }`}
-                >
-                  {listening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                  {listening ? 'Đang nghe bạn đọc...' : 'Bấm để đọc theo câu trên'}
-                </button>
-
-                {scored && (
-                  <button
-                    onClick={() => handleRate(scored.score >= 75 ? 'good' : 'again')}
-                    className="w-full rounded-2xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-                  >
-                    Lưu kết quả & sang câu tiếp theo →
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })()
-      ) : (
-        <div className="flex flex-1 flex-col justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
-          <div className="flex items-center justify-between">
-            <span className="rounded-full bg-sky-500/20 px-3 py-1 text-xs font-semibold text-sky-300">
-              🎧 Nghe & Điền từ (PhrasePump)
-            </span>
-            <button
-              onClick={() =>
-                speakText(current.context_sentence || current.text, current.language_code, ttsRate)
-              }
-              className="flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-violet-500"
-            >
-              <Volume2 className="h-4 w-4" /> Nghe câu
-            </button>
-          </div>
-
-          <div className="space-y-3 text-center">
-            <p className="text-lg font-semibold leading-relaxed text-white sm:text-xl">
-              {current.context_sentence && current.item_type === 'word'
-                ? clozeResult === 'idle'
-                  ? maskTargetInSentence(current.context_sentence, current.text)
-                  : current.context_sentence
-                : clozeResult === 'idle'
-                  ? 'Nghe phát âm và chọn từ/cụm từ đúng bên dưới'
-                  : current.text}
-            </p>
-            <p className="text-sm text-emerald-300">
-              Gợi ý nghĩa: <strong>{current.translation || current.context_translation || '—'}</strong>
-            </p>
-          </div>
-
-          {clozeResult === 'idle' ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                {clozeOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    onClick={() => checkClozeAnswer(opt)}
-                    className="rounded-2xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-100 transition hover:border-violet-500 hover:bg-violet-600/15"
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typedAnswer.trim()) checkClozeAnswer(typedAnswer);
-                }}
-                className="flex gap-2"
-              >
-                <input
-                  value={typedAnswer}
-                  onChange={(e) => setTypedAnswer(e.target.value)}
-                  placeholder="Hoặc tự gõ đáp án tại đây..."
-                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-violet-500"
-                >
-                  Kiểm tra
-                </button>
-              </form>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div
-                className={`rounded-2xl border p-4 text-center text-sm font-bold ${
-                  clozeResult === 'correct'
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                    : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                }`}
-              >
-                {clozeResult === 'correct'
-                  ? `✓ Chính xác! "${current.text}" (${current.translation})`
-                  : `✕ Chưa đúng — Đáp án là: "${current.text}" (${current.translation})`}
-              </div>
-
-              <button
-                onClick={() => handleRate(clozeResult === 'correct' ? 'good' : 'again')}
-                className="w-full rounded-2xl bg-violet-600 py-3.5 text-sm font-bold text-white hover:bg-violet-500"
-              >
-                Câu tiếp theo →
-              </button>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };

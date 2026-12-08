@@ -208,14 +208,23 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   const ytUrl = selectedItem ? buildYouTubeTimestampUrl(selectedItem.video_id, selectedItem.timestamp_sec) : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs md:static md:inset-auto md:z-auto md:bg-transparent md:backdrop-blur-none">
-      <aside className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-900 shadow-2xl md:w-96">
+    <div
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Từ điển"
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 overscroll-contain md:static md:inset-auto md:z-auto md:bg-transparent"
+    >
+      <aside
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-full w-[min(24rem,92vw)] flex-col border-l border-slate-800 bg-slate-900 shadow-2xl md:w-96"
+      >
         {/* Header Tabs */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+        <div className="flex items-center justify-between border-b border-slate-800 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:pt-3">
           <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
             <button
               onClick={() => setTab('dict')}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              className={`min-h-[36px] rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                 tab === 'dict' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -223,7 +232,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
             </button>
             <button
               onClick={() => setTab('ai')}
-              className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex min-h-[36px] items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
                 tab === 'ai' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -232,10 +241,10 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white"
             aria-label="Đóng từ điển"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
@@ -262,7 +271,7 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
         </form>
 
         {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="ios-scroll flex-1 space-y-4 overflow-y-auto p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {!activeWord ? (
             <div className="py-12 text-center text-sm text-slate-500">
               Chọn một từ trong danh sách hoặc nhập từ để tra nghĩa nhanh.
@@ -277,9 +286,10 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                   )}
                 </div>
                 <button
-                  onClick={() => speakText(activeWord, activeLang, ttsRate)}
-                  className="rounded-xl bg-violet-600/20 p-2.5 text-violet-300 hover:bg-violet-600 hover:text-white"
+                  onClick={() => speakText(activeWord, activeLang, ttsRate, lookup?.audioUrl)}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-600/20 text-violet-300 hover:bg-violet-600 hover:text-white"
                   title="Nghe phát âm"
+                  aria-label="Nghe phát âm"
                 >
                   <Volume2 className="h-5 w-5" />
                 </button>
