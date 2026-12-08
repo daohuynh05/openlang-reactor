@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildYouTubeTimestampUrl,
   calculateNextReview,
@@ -8,7 +8,7 @@ import {
   type ReviewRating,
   type SavedItem,
 } from '@openlang/shared';
-import { CheckCircle2, ExternalLink, RotateCcw, Volume2, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
 
 interface FlashcardPageProps {
   studyLang: LanguageCode;
@@ -39,6 +39,14 @@ export const FlashcardPage: React.FC<FlashcardPageProps> = ({
   const [practiceIdx, setPracticeIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [reviewedInSession, setReviewedInSession] = useState(0);
+  const [autoPlay, setAutoPlay] = useState(true);
+
+  // Tinder/Anki swipe state
+  const [dragX, setDragX] = useState(0);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const startPosRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSpokenIdRef = useRef<string>('');
 
   const langItems = useMemo(
     () => items.filter((i) => i.language_code === studyLang && i.stage !== 'ignored'),
@@ -59,22 +67,103 @@ export const FlashcardPage: React.FC<FlashcardPageProps> = ({
       ? Math.min(100, Math.round(((practiceAll ? practiceIdx + 1 : reviewedInSession) / totalInSession) * 100))
       : 100;
 
-  const handleRate = async (rating: ReviewRating) => {
+  // Auto-pronounce when advancing to a new card
+  useEffect(() => {
+    if (!current || !autoPlay) return;
+    if (lastSpokenIdRef.current === current.id) return;
+    lastSpokenIdRef.current = current.id;
+    speakText(current.text, current.language_code, ttsRate);
+  }, [current, autoPlay, ttsRate]);
+
+  const handleRate = useCallback(
+    async (rating: ReviewRating) => {
+      if (!current) return;
+      setRevealed(false);
+      setDragX(0);
+      setDragY(0);
+      setIsDragging(false);
+      setReviewedInSession((c) => c + 1);
+      if (practiceAll) {
+        setPracticeIdx((idx) => idx + 1);
+      }
+      await onRate(current, rating);
+    },
+    [current, practiceAll, onRate]
+  );
+
+  // Keyboard shortcuts (Space: flip, 1/2/3/4: rate, R: replay audio, Esc: exit)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onExit();
+        return;
+      }
+      if (!current) return;
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault();
+        if (!revealed) {
+          setRevealed(true);
+          speakText(current.text, current.language_code, ttsRate);
+        } else {
+          speakText(current.text, current.language_code, ttsRate);
+        }
+      } else if (e.key.toLowerCase() === 'r') {
+        speakText(current.text, current.language_code, ttsRate);
+      } else if (revealed) {
+        if (e.key === '1') handleRate('again');
+        else if (e.key === '2') handleRate('hard');
+        else if (e.key === '3') handleRate('good');
+        else if (e.key === '4') handleRate('easy');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [current, revealed, ttsRate, handleRate, onExit]);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
     if (!current) return;
-    setRevealed(false);
-    setReviewedInSession((c) => c + 1);
-    if (practiceAll) {
-      setPracticeIdx((idx) => idx + 1);
-    }
-    await onRate(current, rating);
+    const t = e.touches[0];
+    startPosRef.current = { x: t.clientX, y: t.clientY };
+    setIsDragging(true);
   };
 
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!startPosRef.current || !revealed) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startPosRef.current.x;
+    const dy = t.clientY - startPosRef.current.y;
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+      setDragX(dx);
+      setDragY(dy * 0.2);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (!startPosRef.current) return;
+    startPosRef.current = null;
+    setIsDragging(false);
+
+    if (revealed) {
+      if (dragX > 90) {
+        handleRate('good');
+        return;
+      }
+      if (dragX < -90) {
+        handleRate('again');
+        return;
+      }
+    }
+    setDragX(0);
+    setDragY(0);
+  };
+
+  const swipeIntent = dragX > 35 ? 'good' : dragX < -35 ? 'again' : null;
   const ytUrl = current ? buildYouTubeTimestampUrl(current.video_id, current.timestamp_sec) : '';
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-100 overscroll-contain">
       {/* Top Safe-Area Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900/90 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-900/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button
           onClick={onExit}
           className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-200 active:scale-95 hover:border-slate-500"
@@ -87,7 +176,7 @@ export const FlashcardPage: React.FC<FlashcardPageProps> = ({
           <div className="text-xs font-bold text-white">
             Flashcard {practiceAll ? `(${Math.min(practiceIdx + 1, queue.length)}/${queue.length})` : `· Còn ${dueQueue.length}`}
           </div>
-          <div className="h-1.5 w-full max-w-[160px] overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1.5 w-full max-w-[150px] overflow-hidden rounded-full bg-slate-800">
             <div
               className="h-full rounded-full bg-violet-500 transition-all duration-300"
               style={{ width: `${progressPct}%` }}
@@ -95,17 +184,31 @@ export const FlashcardPage: React.FC<FlashcardPageProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={onToggleTtsRate}
-          className="flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-200"
-          title="Đổi tốc độ đọc"
-        >
-          <Volume2 className="h-4 w-4 text-violet-400" /> {ttsRate}x
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setAutoPlay((v) => !v)}
+            className={`flex h-11 w-11 items-center justify-center rounded-xl border text-xs font-bold ${
+              autoPlay
+                ? 'border-violet-500/50 bg-violet-600/20 text-violet-300'
+                : 'border-slate-700 bg-slate-950 text-slate-500'
+            }`}
+            title={autoPlay ? 'Đang bật tự động đọc thẻ mới' : 'Đã tắt tự động đọc'}
+            aria-label="Bật tắt tự động đọc"
+          >
+            {autoPlay ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={onToggleTtsRate}
+            className="flex min-h-[44px] items-center rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-bold text-slate-200"
+            title="Đổi tốc độ đọc"
+          >
+            {ttsRate}x
+          </button>
+        </div>
       </header>
 
       {/* Main Card Area */}
-      <main className="ios-scroll mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col justify-center overflow-y-auto px-4 py-5">
+      <main className="ios-scroll mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col justify-center overflow-hidden px-4 py-5">
         {!current ? (
           <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
             <CheckCircle2 className="h-14 w-14 text-emerald-400" />
@@ -135,79 +238,122 @@ export const FlashcardPage: React.FC<FlashcardPageProps> = ({
             </div>
           </div>
         ) : (
-          <div
-            onClick={() => !revealed && setRevealed(true)}
-            className="flex min-h-[340px] flex-col justify-between rounded-3xl border border-slate-800 bg-slate-900/95 p-6 shadow-2xl transition active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between">
-              <span className="rounded-full bg-violet-600/20 px-3 py-1 text-xs font-semibold text-violet-300">
-                {current.item_type === 'phrase' ? '★ Saved Phrase' : '📖 Saved Word'}
-              </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
+          <div className="relative">
+            <div
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+              onClick={() => {
+                if (Math.abs(dragX) < 8 && !revealed) {
+                  setRevealed(true);
                   speakText(current.text, current.language_code, ttsRate);
-                }}
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-violet-600 text-white shadow-lg shadow-violet-600/30 active:scale-95 hover:bg-violet-500"
-                title="Nghe phát âm"
-                aria-label="Nghe phát âm"
-              >
-                <Volume2 className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="my-6 space-y-3 text-center">
-              {current.screenshot_url && (
-                <img
-                  src={current.screenshot_url}
-                  alt="Context"
-                  className="mx-auto max-h-40 rounded-2xl border border-slate-800 object-cover"
-                />
-              )}
-              <div className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-                {current.text}
-              </div>
-              {current.phonetic && <div className="text-base text-violet-300">{current.phonetic}</div>}
-              {current.context_sentence && current.item_type === 'word' && (
-                <p className="rounded-2xl bg-slate-950/80 p-3.5 text-sm leading-relaxed text-slate-300">
-                  “{current.context_sentence}”
-                </p>
-              )}
-            </div>
-
-            {revealed ? (
-              <div className="space-y-2.5 border-t border-slate-800 pt-4 text-center">
-                <div className="text-2xl font-bold text-emerald-300">
-                  {current.translation || 'Chưa có bản dịch'}
+                }
+              }}
+              style={{
+                transform: `translate3d(${dragX}px, ${dragY}px, 0) rotate(${dragX * 0.04}deg)`,
+                transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className={`relative flex min-h-[360px] select-none flex-col justify-between rounded-3xl border bg-slate-900/95 p-6 shadow-2xl ${
+                swipeIntent === 'good'
+                  ? 'border-emerald-400 ring-2 ring-emerald-500/40'
+                  : swipeIntent === 'again'
+                    ? 'border-rose-400 ring-2 ring-rose-500/40'
+                    : 'border-slate-800'
+              }`}
+            >
+              {/* Swipe Stamp Overlays */}
+              {swipeIntent === 'good' && (
+                <div className="pointer-events-none absolute left-5 top-5 z-10 -rotate-12 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 px-3 py-1 text-sm font-black uppercase tracking-wider text-emerald-300">
+                  ✓ TỐT (NHỚ)
                 </div>
-                {current.context_translation && (
-                  <p className="text-sm text-slate-300">{current.context_translation}</p>
+              )}
+              {swipeIntent === 'again' && (
+                <div className="pointer-events-none absolute right-5 top-5 z-10 rotate-12 rounded-xl border-2 border-rose-400 bg-rose-500/20 px-3 py-1 text-sm font-black uppercase tracking-wider text-rose-300">
+                  ✕ QUÊN
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
+                <span className="rounded-full bg-violet-600/20 px-3 py-1 text-xs font-semibold text-violet-300">
+                  {current.item_type === 'phrase' ? '★ Saved Phrase' : '📖 Saved Word'}
+                </span>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    speakText(current.text, current.language_code, ttsRate);
+                  }}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-violet-600 text-white shadow-lg shadow-violet-600/30 active:scale-95 hover:bg-violet-500"
+                  title="Nghe phát âm (Phím R)"
+                  aria-label="Nghe phát âm"
+                >
+                  <Volume2 className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="my-5 space-y-3 text-center">
+                {current.screenshot_url && (
+                  <img
+                    src={current.screenshot_url}
+                    alt="Context"
+                    className="mx-auto max-h-36 rounded-2xl border border-slate-800 object-cover"
+                  />
                 )}
-                {current.notes && <p className="text-xs italic text-slate-400">Ghi chú: {current.notes}</p>}
-                {ytUrl && (
-                  <a
-                    href={ytUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-violet-400 hover:underline"
+                <div className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+                  {current.text}
+                </div>
+                {current.phonetic && <div className="text-base text-violet-300">{current.phonetic}</div>}
+                {current.context_sentence && current.item_type === 'word' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      speakText(current.context_sentence, current.language_code, ttsRate);
+                    }}
+                    className="w-full rounded-2xl bg-slate-950/80 p-3.5 text-sm leading-relaxed text-slate-300 hover:bg-slate-950"
+                    title="Bấm để nghe cả câu ngữ cảnh"
                   >
-                    Xem lại đoạn video YouTube <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+                    “{current.context_sentence}”
+                  </button>
                 )}
               </div>
-            ) : (
-              <div className="flex items-center justify-center gap-1.5 border-t border-slate-800/80 pt-4 text-xs font-medium text-slate-500">
-                <RotateCcw className="h-3.5 w-3.5" /> Chạm vào thẻ để lật xem đáp án
-              </div>
-            )}
+
+              {revealed ? (
+                <div className="space-y-2 border-t border-slate-800 pt-4 text-center">
+                  <div className="text-2xl font-bold text-emerald-300">
+                    {current.translation || 'Chưa có bản dịch'}
+                  </div>
+                  {current.context_translation && (
+                    <p className="text-sm text-slate-300">{current.context_translation}</p>
+                  )}
+                  {current.notes && <p className="text-xs italic text-slate-400">Ghi chú: {current.notes}</p>}
+                  {ytUrl && (
+                    <a
+                      href={ytUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-violet-400 hover:underline"
+                    >
+                      Xem lại đoạn video YouTube <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <div className="pt-1 text-[11px] text-slate-500">
+                    ← Vuốt trái: Quên &nbsp;•&nbsp; Vuốt phải: Tốt →
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center gap-1.5 border-t border-slate-800/80 pt-4 text-xs font-medium text-slate-500">
+                  <RotateCcw className="h-3.5 w-3.5" /> Chạm vào thẻ (hoặc Space) để lật xem đáp án
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
 
       {/* Bottom Safe-Area Action Bar */}
       {current && (
-        <footer className="shrink-0 border-t border-slate-800/80 bg-slate-900/95 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <footer className="ios-bottom-nav shrink-0 border-t border-slate-800/80 bg-slate-900 px-4 pt-3">
           <div className="mx-auto max-w-xl">
             {!revealed ? (
               <button

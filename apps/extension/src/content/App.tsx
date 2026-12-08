@@ -318,6 +318,7 @@ export const YouTubeReactorApp: React.FC = () => {
   const [subOffsetSec, setSubOffsetSec] = useState<number>(0);
   const [loopCue, setLoopCue] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [transcriptSearch, setTranscriptSearch] = useState<string>('');
 
   const lastAutoPausedCueRef = useRef<number>(-1);
   const activeCueIdxRef = useRef<number>(-1);
@@ -842,6 +843,14 @@ export const YouTubeReactorApp: React.FC = () => {
       } else if (key === 'e') {
         e.preventDefault();
         toggleBlurTranslation();
+      } else if (key === 'v') {
+        e.preventDefault();
+        setEnabled((prev) => {
+          const next = !prev;
+          chrome.storage.local.set({ olr_enabled: next });
+          showToast(next ? 'Đã bật OpenLang (phím V)' : 'Đã tắt OpenLang (phím V)');
+          return next;
+        });
       }
     };
 
@@ -1069,7 +1078,7 @@ export const YouTubeReactorApp: React.FC = () => {
           <button
             className="olr-btn"
             style={{ fontSize: 18 }}
-            onClick={() => speakText(selectedWord.word, activeLang, settings.ttsRate)}
+            onClick={() => speakText(selectedWord.word, activeLang, settings.ttsRate, lookupResult?.audioUrl)}
             title="Đọc phát âm"
           >
             🔊
@@ -1395,23 +1404,54 @@ export const YouTubeReactorApp: React.FC = () => {
     </div>
   );
 
-  // Transcript-only Right Sidebar (sits cleanly beside video in both Normal & Theater modes)
+  // Transcript-only Right Sidebar (with instant search filter across all cues)
+  const trimmedSearch = transcriptSearch.trim().toLowerCase();
+  const visibleCues = trimmedSearch
+    ? cues
+        .map((cue, idx) => ({ cue, idx }))
+        .filter(
+          ({ cue }) =>
+            cue.text.toLowerCase().includes(trimmedSearch) ||
+            (cue.translation && cue.translation.toLowerCase().includes(trimmedSearch))
+        )
+    : cues.map((cue, idx) => ({ cue, idx }));
+
   const sidebarElement = (
     <aside className="olr-sidebar" onClick={(e) => e.stopPropagation()}>
       <div className="olr-sidebar-header">
-        <span>Transcript ({cues.length})</span>
+        <span>Transcript ({visibleCues.length}{trimmedSearch ? `/${cues.length}` : ''})</span>
         <button className="olr-btn" onClick={() => setSidebarOpen(false)} title="Đóng Transcript">
           ✕
         </button>
       </div>
+      <div style={{ padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <input
+          type="text"
+          value={transcriptSearch}
+          onChange={(e) => setTranscriptSearch(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+          placeholder="🔍 Tìm nhanh từ/câu trong video..."
+          style={{
+            width: '100%',
+            boxSizing: 'border-box',
+            background: 'rgba(15, 23, 42, 0.9)',
+            color: '#f8fafc',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            borderRadius: 8,
+            padding: '6px 10px',
+            fontSize: 12,
+            outline: 'none',
+          }}
+        />
+      </div>
       <div className="olr-sidebar-body">
-        {cues.map((cue, idx) => {
+        {visibleCues.map(({ cue, idx }) => {
           const isCurrent = idx === activeCueIdx;
           const isSavedPhrase = savedPhraseKeys.has(normalizePhraseKey(cue.text, activeLang));
           return (
             <div
               key={cue.id}
-              ref={isCurrent ? activeCueElRef : null}
+              ref={isCurrent && !trimmedSearch ? activeCueElRef : null}
               className={`olr-cue-row ${isCurrent ? 'current' : ''}`}
               onClick={() => seekToCue(idx)}
             >
