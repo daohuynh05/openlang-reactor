@@ -1,0 +1,348 @@
+import React, { useEffect, useState } from 'react';
+import {
+  buildYouTubeTimestampUrl,
+  explainWithGemini,
+  lemmatizeWord,
+  lookupWord,
+  speakText,
+  type ColorTag,
+  type DictLookupResult,
+  type LanguageCode,
+  type SavedItem,
+  type WordStage,
+} from '@openlang/shared';
+import { BookOpen, Check, ExternalLink, Search, Sparkles, Trash2, Volume2, X, Ban } from 'lucide-react';
+
+interface DictionaryDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  studyLang: LanguageCode;
+  ttsRate: number;
+  geminiApiKey: string;
+  selectedItem: SavedItem | null;
+  initialQuery?: string;
+  onSave: (
+    partial: Partial<SavedItem> & Pick<SavedItem, 'language_code' | 'item_type' | 'text' | 'lemma'>
+  ) => Promise<SavedItem>;
+  onDelete: (id: string) => Promise<void>;
+}
+
+const COLORS: Array<{ key: ColorTag; bg: string; label: string }> = [
+  { key: 'none', bg: 'bg-slate-600', label: 'Không thẻ' },
+  { key: 'green', bg: 'bg-emerald-500', label: 'Xanh lá' },
+  { key: 'yellow', bg: 'bg-amber-400', label: 'Vàng' },
+  { key: 'red', bg: 'bg-rose-500', label: 'Đỏ' },
+  { key: 'blue', bg: 'bg-sky-500', label: 'Xanh dương' },
+];
+
+export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
+  open,
+  onClose,
+  studyLang,
+  ttsRate,
+  geminiApiKey,
+  selectedItem,
+  initialQuery = '',
+  onSave,
+  onDelete,
+}) => {
+  const [tab, setTab] = useState<'dict' | 'ai'>('dict');
+  const [query, setQuery] = useState(initialQuery);
+  const [lookup, setLookup] = useState<DictLookupResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [aiText, setAiText] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+
+  useEffect(() => {
+    const q = selectedItem?.text || initialQuery || '';
+    setQuery(q);
+    setNotes(selectedItem?.notes || '');
+    setAiText('');
+    if (q && open) {
+      setLoading(true);
+      lookupWord(q, selectedItem?.language_code || studyLang, 'vi')
+        .then(setLookup)
+        .finally(() => setLoading(false));
+    }
+  }, [selectedItem, initialQuery, open, studyLang]);
+
+  if (!open) return null;
+
+  const activeLang = selectedItem?.language_code || studyLang;
+  const activeWord = selectedItem?.text || query.trim();
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    setLoading(true);
+    try {
+      const res = await lookupWord(query.trim(), studyLang, 'vi');
+      setLookup(res);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleQuickSave = async (stage: WordStage, colorTag?: ColorTag) => {
+    if (!activeWord) return;
+    await onSave({
+      ...(selectedItem || {}),
+      language_code: activeLang,
+      item_type: selectedItem?.item_type || (activeWord.includes(' ') ? 'phrase' : 'word'),
+      text: activeWord,
+      lemma: selectedItem?.lemma || lemmatizeWord(activeWord, activeLang),
+      translation: selectedItem?.translation || lookup?.translation || '',
+      phonetic: selectedItem?.phonetic || lookup?.phonetic || '',
+      stage,
+      color_tag: colorTag ?? selectedItem?.color_tag ?? 'none',
+      notes,
+    });
+  };
+
+  const handleAskAi = async () => {
+    if (!activeWord) return;
+    setTab('ai');
+    setAiLoading(true);
+    try {
+      const res = await explainWithGemini(
+        activeWord,
+        selectedItem?.context_sentence || '',
+        activeLang,
+        geminiApiKey
+      );
+      setAiText(res);
+    } catch (err) {
+      setAiText(err instanceof Error ? err.message : 'Lỗi gọi Gemini API.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const ytUrl = selectedItem ? buildYouTubeTimestampUrl(selectedItem.video_id, selectedItem.timestamp_sec) : '';
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs md:static md:inset-auto md:z-auto md:bg-transparent md:backdrop-blur-none">
+      <aside className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-900 shadow-2xl md:w-96">
+        {/* Header Tabs */}
+        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+          <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
+            <button
+              onClick={() => setTab('dict')}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                tab === 'dict' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Từ điển
+            </button>
+            <button
+              onClick={() => setTab('ai')}
+              className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                tab === 'ai' ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" /> AI Giải thích
+            </button>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            aria-label="Đóng từ điển"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Search Input */}
+        <form onSubmit={handleSearch} className="border-b border-slate-800 p-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Nhập từ hoặc cụm từ để tra..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-9 text-sm text-slate-100 placeholder-slate-500 focus:border-violet-500 focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-500 hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </form>
+
+        {/* Body */}
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          {!activeWord ? (
+            <div className="py-12 text-center text-sm text-slate-500">
+              Chọn một từ trong danh sách hoặc nhập từ để tra nghĩa nhanh.
+            </div>
+          ) : tab === 'dict' ? (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-2xl font-bold text-white">{activeWord}</h3>
+                  {(selectedItem?.phonetic || lookup?.phonetic) && (
+                    <p className="text-sm text-violet-300">{selectedItem?.phonetic || lookup?.phonetic}</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => speakText(activeWord, activeLang, ttsRate)}
+                  className="rounded-xl bg-violet-600/20 p-2.5 text-violet-300 hover:bg-violet-600 hover:text-white"
+                  title="Nghe phát âm"
+                >
+                  <Volume2 className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-3 text-base font-semibold text-violet-100">
+                {loading ? 'Đang tra nghĩa...' : selectedItem?.translation || lookup?.translation || 'Chưa có bản dịch'}
+              </div>
+
+              {/* Stage controls */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => handleQuickSave('learning')}
+                  className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-semibold transition ${
+                    selectedItem?.stage === 'learning'
+                      ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                      : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <BookOpen className="h-3.5 w-3.5" /> Learning
+                </button>
+                <button
+                  onClick={() => handleQuickSave('known')}
+                  className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-semibold transition ${
+                    selectedItem?.stage === 'known'
+                      ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                      : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" /> Known
+                </button>
+                <button
+                  onClick={() => handleQuickSave('ignored')}
+                  className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-semibold transition ${
+                    selectedItem?.stage === 'ignored'
+                      ? 'border-slate-500 bg-slate-700 text-white'
+                      : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Ban className="h-3.5 w-3.5" /> Bỏ qua
+                </button>
+              </div>
+
+              {/* Color Tags */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">Thẻ màu:</span>
+                {COLORS.map((c) => (
+                  <button
+                    key={c.key}
+                    onClick={() => handleQuickSave(selectedItem?.stage || 'learning', c.key)}
+                    title={c.label}
+                    className={`h-6 w-6 rounded-full ${c.bg} transition ${
+                      (selectedItem?.color_tag || 'none') === c.key ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-900' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              {/* Video Context & Screenshot */}
+              {selectedItem?.context_sentence && (
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-3">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Ngữ cảnh từ video</div>
+                  {selectedItem.screenshot_url && (
+                    <img
+                      src={selectedItem.screenshot_url}
+                      alt="Video frame"
+                      className="w-full rounded-lg border border-slate-800 object-cover"
+                    />
+                  )}
+                  <p className="text-sm text-slate-100">{selectedItem.context_sentence}</p>
+                  {selectedItem.context_translation && (
+                    <p className="text-xs text-slate-400">{selectedItem.context_translation}</p>
+                  )}
+                  {ytUrl && (
+                    <a
+                      href={ytUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-violet-400 hover:underline"
+                    >
+                      Mở lại đúng giây trên YouTube <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* English Definitions */}
+              {lookup && lookup.definitions.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Định nghĩa chi tiết</div>
+                  {lookup.definitions.map((d, i) => (
+                    <div key={i} className="rounded-lg bg-slate-950/70 p-2.5 text-xs text-slate-300">
+                      <span className="font-semibold text-violet-400">{d.partOfSpeech}</span> — {d.definition}
+                      {d.example && <div className="mt-1 italic text-slate-500">“{d.example}”</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Notes */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-400">Ghi chú cá nhân</label>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onBlur={() => {
+                    if (selectedItem) handleQuickSave(selectedItem.stage, selectedItem.color_tag);
+                  }}
+                  placeholder="Ghi chú cách nhớ, ví dụ tự đặt..."
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-xs text-slate-200 focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+
+              {selectedItem && (
+                <button
+                  onClick={async () => {
+                    await onDelete(selectedItem.id);
+                    onClose();
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Xóa khỏi danh sách đã lưu
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="space-y-3">
+              <button
+                onClick={handleAskAi}
+                disabled={aiLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                {aiLoading ? 'Gemini đang phân tích...' : `Giải thích "${activeWord}" bằng Gemini AI`}
+              </button>
+              {aiText ? (
+                <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm leading-relaxed text-slate-200">
+                  {aiText}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Nhập Gemini API Key (miễn phí tại Google AI Studio) trong mục Cài đặt để AI phân tích sắc thái từ theo đúng câu thoại phim.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+};

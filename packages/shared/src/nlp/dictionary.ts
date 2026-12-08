@@ -1,0 +1,277 @@
+import type { DictDefinition, DictLookupResult, ExplainMode, LanguageCode, NativeLanguageCode } from '../types.js';
+import { lemmatizeWord } from './lemmatizer.js';
+import { getPinyin } from './tokenizer.js';
+
+export async function translateText(
+  text: string,
+  sourceLang: LanguageCode | 'auto',
+  targetLang: NativeLanguageCode = 'vi'
+): Promise<string> {
+  const cleaned = text.trim();
+  if (!cleaned) return '';
+
+  const sl = sourceLang === 'zh' ? 'zh-CN' : sourceLang;
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(cleaned)}`;
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return '';
+    return (data[0] as Array<[string]>).map((seg) => seg[0] ?? '').join('').trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Translates a batch of subtitle lines with 1-to-1 alignment.
+ * Joins lines with newline; if line count mismatches, falls back per-line so alignment is always exact.
+ */
+export async function translateBatch(
+  texts: string[],
+  sourceLang: LanguageCode | 'auto',
+  targetLang: NativeLanguageCode = 'vi'
+): Promise<string[]> {
+  if (texts.length === 0) return [];
+  const sanitized = texts.map((t) => t.replace(/\r?\n+/g, ' ').trim());
+  const joined = sanitized.join('\n');
+
+  const combined = await translateText(joined, sourceLang, targetLang);
+  if (combined) {
+    const split = combined.split(/\r?\n/).map((s) => s.trim());
+    if (split.length === sanitized.length) {
+      return split;
+    }
+  }
+
+  // Exact per-line fallback if newline count shifted
+  return Promise.all(sanitized.map((line) => translateText(line, sourceLang, targetLang)));
+}
+
+/**
+ * Context-aware batch subtitle translation using Gemini 2.5 Flash.
+ * Translates consecutive lines together using video title so pronouns & domain terms stay natural and coherent.
+ */
+export async function translateBatchWithGemini(
+  texts: string[],
+  videoTitle: string,
+  sourceLang: LanguageCode | 'auto',
+  targetLang: NativeLanguageCode,
+  apiKey: string
+): Promise<string[] | null> {
+  if (!apiKey.trim() || texts.length === 0) return null;
+
+  const srcName = sourceLang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
+  const tgtName = targetLang === 'vi' ? 'tiếng Việt' : 'tiếng Anh';
+  const numbered = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
+
+  const prompt = [
+    `Bạn là biên dịch viên phụ đề phim/YouTube chuyên nghiệp dịch từ ${srcName} sang ${tgtName}.`,
+    videoTitle ? `Chủ đề/tiêu đề video: "${videoTitle}"` : '',
+    `Hãy dịch ${texts.length} dòng phụ đề liên tiếp sau sang ${tgtName} sao cho tự nhiên, liền mạch ngữ cảnh, đúng thuật ngữ theo chủ đề video, xưng hô nhất quán.`,
+    `CHỈ trả về đúng 1 mảng JSON gồm đúng ${texts.length} chuỗi (không thêm markdown, không giải thích).`,
+    numbered,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+        },
+      }),
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    if (!rawText) return null;
+
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const parsed = JSON.parse(cleaned) as unknown;
+    if (Array.isArray(parsed) && parsed.length === texts.length) {
+      return parsed.map((s) => String(s ?? '').trim());
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchWordFrequencyRank(lemma: string, lang: LanguageCode): Promise<number | null> {
+  if (lang !== 'en' || !lemma || lemma.includes(' ')) return null;
+  try {
+    const res = await fetch(
+      `https://api.datamuse.com/words?sp=${encodeURIComponent(lemma.toLowerCase())}&md=f&max=1`
+    );
+    if (!res.ok) return null;
+    const arr = (await res.json()) as Array<{ word?: string; tags?: string[] }>;
+    const first = arr?.[0];
+    if (!first || first.word?.toLowerCase() !== lemma.toLowerCase()) return null;
+    const fTag = first.tags?.find((t) => t.startsWith('f:'));
+    if (!fTag) return null;
+    const freqPerMillion = Number(fTag.slice(2));
+    if (!Number.isFinite(freqPerMillion) || freqPerMillion <= 0) return null;
+    // Zipf-based conversion from frequency per million words to approximate corpus rank (1..30000)
+    const rank = Math.round(Math.pow(10, Math.max(0.2, 4.45 - 0.88 * Math.log10(freqPerMillion + 0.05))));
+    return Math.max(1, Math.min(30000, rank));
+  } catch {
+    return null;
+  }
+}
+
+export async function lookupWord(
+  rawWord: string,
+  lang: LanguageCode,
+  nativeLang: NativeLanguageCode = 'vi'
+): Promise<DictLookupResult> {
+  const word = rawWord.trim();
+  const lemma = lemmatizeWord(word, lang);
+
+  const [translation, dictInfo, frequencyRank] = await Promise.all([
+    translateText(word, lang, nativeLang),
+    lang === 'en' ? fetchEnglishDict(word, lemma) : Promise.resolve(null),
+    fetchWordFrequencyRank(lemma || word, lang),
+  ]);
+
+  const phonetic =
+    lang === 'zh'
+      ? getPinyin(word)
+      : dictInfo?.phonetic ?? '';
+
+  return {
+    word,
+    lemma,
+    language: lang,
+    phonetic,
+    translation: translation || word,
+    frequencyRank,
+    definitions: dictInfo?.definitions ?? [],
+    audioUrl: dictInfo?.audioUrl,
+  };
+}
+
+interface FreeDictPhonetic {
+  text?: string;
+  audio?: string;
+}
+
+interface FreeDictMeaning {
+  partOfSpeech?: string;
+  definitions?: Array<{
+    definition?: string;
+    example?: string;
+  }>;
+}
+
+interface FreeDictEntry {
+  phonetic?: string;
+  phonetics?: FreeDictPhonetic[];
+  meanings?: FreeDictMeaning[];
+}
+
+async function fetchEnglishDict(
+  word: string,
+  lemma: string
+): Promise<{ phonetic: string; definitions: DictDefinition[]; audioUrl?: string } | null> {
+  const tryLookup = async (term: string) => {
+    try {
+      const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(term.toLowerCase())}`);
+      if (!res.ok) return null;
+      const entries = (await res.json()) as FreeDictEntry[];
+      if (!Array.isArray(entries) || entries.length === 0) return null;
+
+      const first = entries[0];
+      const phoneticObj = first.phonetics?.find((p) => p.text) ?? first.phonetics?.[0];
+      const audioObj = first.phonetics?.find((p) => p.audio && p.audio.length > 0);
+      const phonetic = first.phonetic || phoneticObj?.text || '';
+      const definitions: DictDefinition[] = [];
+
+      for (const meaning of first.meanings ?? []) {
+        const pos = meaning.partOfSpeech ?? '';
+        for (const def of (meaning.definitions ?? []).slice(0, 2)) {
+          if (def.definition) {
+            definitions.push({
+              partOfSpeech: pos,
+              definition: def.definition,
+              example: def.example,
+            });
+          }
+        }
+      }
+
+      return {
+        phonetic,
+        definitions: definitions.slice(0, 5),
+        audioUrl: audioObj?.audio || undefined,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const primary = await tryLookup(word);
+  if (primary) return primary;
+  if (lemma && lemma !== word.toLowerCase()) {
+    return tryLookup(lemma);
+  }
+  return null;
+}
+
+export async function explainWithGemini(
+  word: string,
+  contextSentence: string,
+  lang: LanguageCode,
+  apiKey: string,
+  mode: ExplainMode = 'explain'
+): Promise<string> {
+  if (!apiKey.trim()) {
+    throw new Error('Chưa nhập Gemini API Key trong Popup Cài đặt.');
+  }
+
+  const langName = lang === 'zh' ? 'tiếng Trung' : 'tiếng Anh';
+  const taskInstruction =
+    mode === 'examples'
+      ? `Đưa ra 3 câu ví dụ giao tiếp tự nhiên có dùng từ "${word}" (từ ngắn đến vừa), mỗi câu kèm bản dịch tiếng Việt ngay bên dưới.`
+      : mode === 'grammar'
+        ? `Phân tích ngắn gọn ngữ pháp của từ "${word}" trong câu này: từ loại, dạng chia (số nhiều/thì/động từ nguyên mẫu...), cấu trúc đi kèm thường gặp (collocations/prepositions) và lưu ý tránh sai.`
+        : `Giải thích thật tự nhiên và ngắn gọn (2–3 câu) nghĩa sát nhất của "${word}" trong đúng ngữ cảnh câu này, tương tự phong cách Language Reactor.`;
+
+  const prompt = [
+    `Bạn là gia sư dạy ${langName} cho người Việt. Trả lời ngắn gọn, súc tích, không rườm rà.`,
+    `- Từ/cụm từ: "${word}"`,
+    contextSentence ? `- Câu ngữ cảnh: "${contextSentence}"` : '',
+    `- Yêu cầu: ${taskInstruction}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 160)}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Không có phản hồi từ AI.';
+}

@@ -1,0 +1,23 @@
+{
+  "name": "openlang-reactor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OpenLang Reactor - Self-hosted YouTube bilingual subtitles, vocabulary manager & mobile SRS web app",
+  "scripts": {
+    "dev:web": "pnpm --filter @openlang/web dev",
+    "dev:ext": "pnpm --filter @openlang/extension dev",
+    "build": "pnpm --filter @openlang/shared build && pnpm --filter @openlang/extension build && pnpm --filter @openlang/web build",
+    "build:shared": "pnpm --filter @openlang/shared build",
+    "build:ext": "pnpm --filter @openlang/extension build",
+    "build:web": "pnpm --filter @openlang/web build",
+    "test": "pnpm --filter @openlang/shared test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
