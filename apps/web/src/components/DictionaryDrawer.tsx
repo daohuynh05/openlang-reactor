@@ -40,6 +40,14 @@ const COLORS: Array<{ key: ColorTag; bg: string; label: string }> = [
 ];
 
 const lookupCache = new Map<string, DictLookupResult>();
+const aiExplainCache = new Map<string, string>();
+
+function getRankVisual(rank?: number | null): { pct: number; color: string; label: string } {
+  if (!rank) return { pct: 0, color: '#64748b', label: '—' };
+  const pct = Math.min(100, Math.max(12, Math.round((Math.log10(rank + 5) / 4.5) * 100)));
+  const color = rank <= 1000 ? '#22c55e' : rank <= 3000 ? '#f59e0b' : '#a855f7';
+  return { pct, color, label: String(rank) };
+}
 
 export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   open,
@@ -145,7 +153,15 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
   const handleAskAi = async (promptObj?: CustomAiPrompt) => {
     if (!activeWord) return;
     const chosen = promptObj || customPrompts[activePromptIdx] || customPrompts[0];
-    setTab('ai');
+    if (!chosen) return;
+
+    const cacheKey = `${activeLang}::${activeWord.toLowerCase()}::${chosen.id}`;
+    const cached = aiExplainCache.get(cacheKey);
+    if (cached) {
+      setAiText(cached);
+      return;
+    }
+
     setAiLoading(true);
     try {
       const res = await explainWithGemini(
@@ -154,9 +170,10 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
         activeLang,
         geminiApiKey,
         'explain',
-        chosen?.template,
+        chosen.template,
         accessToken
       );
+      aiExplainCache.set(cacheKey, res);
       setAiText(res);
     } catch (err) {
       setAiText(err instanceof Error ? err.message : 'Lỗi gọi Gemini API.');
@@ -164,6 +181,26 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
       setAiLoading(false);
     }
   };
+
+  // Auto-load first AI tab ("Giải thích") whenever opening a word while signed in or with API key
+  useEffect(() => {
+    if (!open || !targetText) return;
+    setActivePromptIdx(0);
+    const first = customPrompts[0];
+    if (!first) return;
+    const cacheKey = `${targetLang}::${targetText.toLowerCase()}::${first.id}`;
+    const cached = aiExplainCache.get(cacheKey);
+    if (cached) {
+      setAiText(cached);
+      return;
+    }
+    if (geminiApiKey.trim() || accessToken?.trim()) {
+      handleAskAi(first);
+    } else {
+      setAiText('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetText, targetLang, open]);
 
   const ytUrl = selectedItem ? buildYouTubeTimestampUrl(selectedItem.video_id, selectedItem.timestamp_sec) : '';
 
@@ -249,6 +286,24 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                 {loading ? 'Đang tra nghĩa...' : selectedItem?.translation || lookup?.translation || 'Chưa có bản dịch'}
               </div>
 
+              {/* Frequency Rank Progress Bar */}
+              {(() => {
+                const rankVis = getRankVisual(lookup?.frequencyRank ?? selectedItem?.frequency_rank);
+                return (
+                  <div className="flex items-center gap-2.5" title="Xếp hạng tần suất từ vựng">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${rankVis.pct}%`, backgroundColor: rankVis.color }}
+                      />
+                    </div>
+                    <span className="font-mono text-xs font-bold text-slate-400">
+                      {rankVis.label !== '—' ? `#${rankVis.label}` : 'Rank —'}
+                    </span>
+                  </div>
+                );
+              })()}
+
               {/* Stage controls */}
               <div className="grid grid-cols-3 gap-2">
                 <button
@@ -296,6 +351,42 @@ export const DictionaryDrawer: React.FC<DictionaryDrawerProps> = ({
                     }`}
                   />
                 ))}
+              </div>
+
+              {/* Inline 3-Tab AI Box (Giải thích | Ví dụ | Ngữ pháp) right inside Dictionary! */}
+              <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/80">
+                <div className="flex flex-wrap border-b border-slate-800 bg-slate-900/80">
+                  {customPrompts.map((p, idx) => (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        setActivePromptIdx(idx);
+                        handleAskAi(p);
+                      }}
+                      className={`flex-1 px-2.5 py-2 text-xs font-semibold transition ${
+                        activePromptIdx === idx
+                          ? 'border-b-2 border-sky-400 bg-slate-800/50 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="p-3 text-xs leading-relaxed text-slate-200">
+                  {aiLoading ? (
+                    <span className="text-violet-300">✨ Gemini đang phân tích...</span>
+                  ) : aiText ? (
+                    <div className="whitespace-pre-wrap">{aiText}</div>
+                  ) : (
+                    <button
+                      onClick={() => handleAskAi()}
+                      className="flex items-center gap-1.5 font-semibold text-violet-400 hover:underline"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Bấm để xem AI {customPrompts[activePromptIdx]?.label || 'Giải thích'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Video Context & Screenshot */}
