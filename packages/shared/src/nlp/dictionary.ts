@@ -193,7 +193,7 @@ export async function translateBatchWithGemini(
     `Bạn là biên dịch viên phụ đề phim/YouTube chuyên nghiệp dịch từ ${srcName} sang ${tgtName}.`,
     videoTitle ? `Chủ đề/tiêu đề video: "${videoTitle}"` : '',
     `Hãy dịch ${texts.length} dòng phụ đề liên tiếp sau sang ${tgtName} sao cho tự nhiên, liền mạch ngữ cảnh, đúng thuật ngữ theo chủ đề video, xưng hô nhất quán.`,
-    `CHỈ trả về đúng 1 mảng JSON gồm đúng ${texts.length} chuỗi (không thêm markdown, không giải thích).`,
+    `CHỈ trả về đúng 1 JSON object hợp lệ có dạng: {"translations": ["câu 1", "câu 2", ...]} chứa ĐÚNG ${texts.length} phần tử (không thêm markdown, không giải thích).`,
     numbered,
   ]
     .filter(Boolean)
@@ -205,11 +205,27 @@ export async function translateBatchWithGemini(
 
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
     const parsed = JSON.parse(cleaned) as unknown;
-    if (Array.isArray(parsed) && parsed.length === texts.length) {
-      return parsed.map((s) => String(s ?? '').trim());
+
+    let arr: unknown[] | null = null;
+    if (Array.isArray(parsed)) {
+      arr = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      if (Array.isArray(obj.translations)) {
+        arr = obj.translations;
+      } else {
+        const firstArr = Object.values(obj).find((v) => Array.isArray(v));
+        if (Array.isArray(firstArr)) arr = firstArr;
+      }
     }
+
+    if (arr && arr.length === texts.length) {
+      return arr.map((s) => String(s ?? '').trim());
+    }
+    console.warn('[OpenLang][translateBatchWithGemini] Length mismatch:', arr?.length, 'expected:', texts.length);
     return null;
-  } catch {
+  } catch (err) {
+    console.error('[OpenLang][translateBatchWithGemini] Failed:', err);
     return null;
   }
 }
